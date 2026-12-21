@@ -1,0 +1,10 @@
+.nuxt/
+.output/
+node_modules/
+drizzle/
+pnpm-lock.yaml
+playwright-report/
+test-results/
+.tmp/
+.github/
+data/

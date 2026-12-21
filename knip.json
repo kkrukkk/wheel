@@ -1,0 +1,24 @@
+{
+  "entry": [
+    "scripts/*.mjs",
+    "app/pages/**/*.vue",
+    "app/middleware/**/*.ts",
+    "server/api/**/*.ts",
+    "server/api-error.ts",
+    "server/middleware/**/*.ts",
+    "server/routes/**/*.ts",
+    "server/plugins/**/*.ts",
+    "tests/**/*.test.ts",
+    "tests/**/*.spec.ts",
+    "tests/e2e/fixtures/*.mjs"
+  ],
+  "ignoreDependencies": ["vue-tsc"],
+  "project": [
+    "app/**/*.{vue,ts,css}",
+    "server/**/*.ts",
+    "shared/**/*.ts",
+    "scripts/*.mjs",
+    "tests/**/*.{ts,mjs}",
+    "*.config.ts"
+  ]
+}

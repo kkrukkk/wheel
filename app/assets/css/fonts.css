@@ -1,0 +1,36 @@
+/*
+ * Consolidated self-hosted Cyrillic + Latin typography for Re'Me Clinic Wheel of Fortune.
+ * Zero external font CDN calls (152-FZ / privacy-by-design).
+ */
+@import '@fontsource-variable/geologica';
+@import '@fontsource-variable/golos-text';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+
+/*
+ * Metric-matched fallbacks. Until a web font arrives, text is set in Arial scaled to the web
+ * font's width and vertical metrics, so lines wrap the same way and the swap does not shift the
+ * layout. Values were measured against Arial in Chromium (canvas widths of a Russian sample and
+ * fontBoundingBox ascent/descent). Where Arial is missing (Android), the next family in the
+ * stack is used as before.
+ */
+@font-face {
+  font-family: 'Golos Text Fallback';
+  src: local('Arial'), local('ArialMT');
+  font-weight: 100 900;
+  size-adjust: 106.5%;
+  ascent-override: 92%;
+  descent-override: 20.7%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geologica Fallback';
+  src: local('Arial'), local('ArialMT');
+  font-weight: 100 900;
+  size-adjust: 106.9%;
+  ascent-override: 91.7%;
+  descent-override: 26.2%;
+  line-gap-override: 0%;
+}

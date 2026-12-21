@@ -1,0 +1,10 @@
+allowBuilds:
+  better-sqlite3: false
+  esbuild: true
+  '@parcel/watcher': true
+
+# Patched ranges for transitive tooling dependencies flagged by the registry audit.
+overrides:
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  '@mapbox/node-pre-gyp>tar': 8.1.0
+  'readdir-glob>minimatch': 11.0.10

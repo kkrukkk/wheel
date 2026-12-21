@@ -1,0 +1,613 @@
+/*
+ * Re'Me Clinic Wheel of Fortune — Unified 3-Tier Design Token System (Tailwind CSS v4 @theme inline)
+ *
+ * Tier 1: Primitives (Re'Me warm brandbook palette + warm stone workspace neutrals + WCAG AA semantics)
+ * Tier 2: Surface semantics ([data-surface="admin"] and [data-surface="campaign"] w/ curated presets)
+ * Tier 3: Component, radius, elevation, typography, and motion scales
+ */
+
+:root {
+  /* =========================================================================
+   * TIER 1 — PRIMITIVE PALETTE TOKENS (Zero cold blue)
+   * ========================================================================= */
+  /* Re'Me Warm Mineral & Brandbook Primitives */
+  --reme-white: #ffffff;
+  --reme-porcelain: #faf9f6;
+  --reme-stone-50: #f7f5f0;
+  --reme-stone-400: #c7beb0;
+  --reme-stone-600: #6b6456;
+  --reme-stone-700: #59554c;
+  --reme-ink-900: #1f1d1a;
+
+  /* Re'Me Olive-Bronze & Curated Campaign Accents */
+  --reme-olive-400: #7b6f4b;
+  --reme-olive-600: #5a5037; /* 7.9:1 on #FFFFFF — primary WCAG AA+ action color */
+  --reme-olive-700: #473f2b;
+  --reme-champagne: #cfb87c;
+
+  /* Warm paper and pine for the staff workspace. */
+  --pine-700: #1a4035;
+  --pine-800: #10332a;
+  --pine-600: #246151;
+  --stone-0: #ffffff;
+  --stone-50: #f6f4f0;
+  --stone-100: #eeece6;
+  --stone-150: #f0eee9;
+  --stone-200: #e3dfd8;
+  --stone-300: #d3cec4;
+  --stone-400: #b3ada2;
+  --stone-500: #8f8a80;
+  --stone-ink-500: #6e685f;
+  --stone-ink-600: #58584f;
+  --stone-ink-900: #20251f;
+
+  /* Messenger marks on the white bot buttons, the one place cold colours are allowed. The button
+     itself stays white with dark ink; only the official Telegram gradient sits in the mark. */
+  --brand-telegram-mark-from: #2aabee;
+  --brand-telegram-mark-to: #229ed9;
+
+  /* Warm status primitives: sage, ochre, terracotta.
+     Ink on its tint: success 6.8:1, warning 5.8:1, danger 6.3:1. */
+  --status-success-bg: #eef2ea;
+  --status-success-border: #d2dccb;
+  --status-success-ink: #3d5a36;
+  --status-success-dot: #5f7f55;
+
+  --status-warning-bg: #faf3e4;
+  --status-warning-border: #ebdab5;
+  --status-warning-ink: #84540f;
+  --status-warning-dot: #b98a35;
+
+  --status-danger-bg: #fbeeea;
+  --status-danger-border: #efcfc7;
+  --status-danger-ink: #a02f22;
+  --status-danger-strong: #852418;
+  --status-danger-dot: #c0503a;
+
+  /* Neutral and brand badges */
+  --badge-neutral-bg: var(--stone-100);
+  --badge-neutral-ink: var(--stone-ink-600);
+  --badge-neutral-dot: var(--stone-500);
+  --badge-brand-bg: #f4efe4;
+  --badge-brand-ink: var(--reme-olive-700);
+  --badge-brand-dot: var(--reme-olive-600);
+
+  /* =========================================================================
+   * TIER 2 — DEFAULT SEMANTIC TOKENS
+   * ========================================================================= */
+  --surface-canvas: var(--reme-porcelain);
+  --surface-card: var(--reme-white);
+  --surface-elevated: var(--reme-stone-50);
+  --surface-subtle: var(--reme-stone-50);
+  --surface-ink: var(--reme-ink-900);
+  --surface-ink-secondary: var(--reme-stone-700);
+  --surface-ink-muted: var(--reme-stone-600);
+  --surface-accent: var(--reme-olive-600);
+  --surface-accent-hover: var(--reme-olive-700);
+  --surface-accent-ink: var(--reme-white);
+  --surface-border: #e5dfd3;
+  --surface-border-strong: var(--reme-stone-400);
+  --surface-control-border: var(--reme-stone-600);
+  --surface-focus: var(--reme-olive-600);
+
+  --surface-status-success: var(--status-success-ink);
+  --surface-status-success-bg: var(--status-success-bg);
+  --surface-status-success-border: var(--status-success-border);
+  --surface-status-warning: var(--status-warning-ink);
+  --surface-status-warning-bg: var(--status-warning-bg);
+  --surface-status-warning-border: var(--status-warning-border);
+  --surface-status-danger: var(--status-danger-ink);
+  --surface-status-danger-bg: var(--status-danger-bg);
+  --surface-status-danger-border: var(--status-danger-border);
+
+  /* =========================================================================
+   * TIER 3 — TYPOGRAPHY, RADII, ELEVATION & MOTION SCALES
+   * ========================================================================= */
+  --font-family-display:
+    'Geologica Variable', 'Geologica Fallback', 'Golos Text Variable', system-ui, sans-serif;
+  --font-family-ui:
+    'Golos Text Variable', 'Golos Text Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-family-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm-token: 0.375rem; /* 6px */
+  --radius-control-token: 0.5rem; /* 8px */
+  --radius-card-token: 0.75rem; /* 12px */
+
+  /* Warm, layered elevation: a tight contact shadow plus a soft umber falloff. */
+  --shadow-control: 0 1px 2px rgb(58 44 23 / 0.07), 0 1px 1px rgb(58 44 23 / 0.03);
+  --shadow-card: 0 1px 2px rgb(58 44 23 / 0.05), 0 6px 16px -8px rgb(58 44 23 / 0.1);
+  --shadow-popover: 0 2px 6px -2px rgb(58 44 23 / 0.1), 0 20px 44px -14px rgb(58 44 23 / 0.26);
+  --shadow-certificate: 0 3px 8px -4px rgb(58 44 23 / 0.12), 0 24px 54px -24px rgb(58 44 23 / 0.24);
+
+  /* Motion rhythm: a press answers at once (instant), menus and exits are fast, dialogs open at
+     base, content arrives at reveal, and an important result (the won certificate, a confirmed
+     redemption) takes emphasis. */
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-reveal: 320ms;
+  --duration-emphasis: 560ms;
+  /* One band of light crossing a surface: the certificate foil. */
+  --duration-glint: 760ms;
+  --ease-out-standard: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Declared on every surface root, so the tint follows that surface's own accent. */
+:root,
+[data-surface] {
+  /* The guest page action stays flat: a barely visible contact shadow, a little more on hover. */
+  --shadow-campaign-cta: 0 1px 2px rgb(31 29 26 / 0.1);
+  --shadow-campaign-cta-hover: 0 4px 12px -6px rgb(31 29 26 / 0.28);
+}
+
+/* ===========================================================================
+ * SURFACE A — CLINIC ADMINISTRATIVE & RECEPTION PORTAL (/admin/*)
+ * =========================================================================== */
+[data-surface='admin'] {
+  --surface-canvas: var(--stone-50);
+  --surface-card: var(--stone-0);
+  --surface-elevated: var(--stone-100);
+  --surface-subtle: var(--stone-150);
+  --surface-ink: var(--stone-ink-900);
+  --surface-ink-secondary: var(--stone-ink-600);
+  --surface-ink-muted: var(--stone-ink-500);
+  --surface-accent: var(--pine-700);
+  --surface-accent-hover: var(--pine-800);
+  --surface-accent-ink: var(--reme-white);
+  --surface-border: var(--stone-200);
+  --surface-border-strong: var(--stone-300);
+  --surface-control-border: var(--stone-500);
+  --surface-focus: var(--pine-600);
+  --surface-status-success: #23624e;
+  --status-success-dot: var(--surface-status-success);
+  --surface-status-success-bg: #edf4ee;
+  --surface-status-success-border: #d3e3d8;
+}
+
+/* ===========================================================================
+ * SURFACE B — CUSTOMER CAMPAIGN (/c/:slug) WITH CURATED RE'ME PRESETS
+ * One paper ground per preset for every step; white sheets for the form; hairlines for structure.
+ * =========================================================================== */
+[data-surface='campaign'] {
+  /* Default: Re'Me architecture — warm porcelain, limestone & champagne silk, deep pine action. */
+  --cmp-canvas: #f6f3ec;
+  --cmp-header-bg: var(--cmp-canvas);
+  /* A hairline the eye still finds (5.0:1 on white, ≥4.2:1 on every light ground), not a frame. */
+  --cmp-input-border: #766e60;
+  /* Fields are paper on every preset: white on light pages, warm paper on dark grounds. */
+  --cmp-field-bg: var(--reme-white);
+  --cmp-field-ink: var(--reme-ink-900);
+  /* A hint, not a value: 5.0:1 on white, well apart from typed ink. */
+  --cmp-field-placeholder: #6f685a;
+  /* The paper field on a dark ground, shared by the certificate stub and the dark presets:
+     11.7:1 or more against the ground, the hint 5.8:1 on the paper and 2.6:1 apart from ink. */
+  --cmp-paper-field-bg: #fffef9;
+  --cmp-paper-field-ink: #202820;
+  --cmp-paper-field-placeholder: #69645b;
+  --cmp-paper-field-border: #8c816c;
+  /* Two soft fields of coloured light on the paper: champagne behind the wheel, blush above. */
+  --cmp-stage-glow:
+    radial-gradient(58% 46% at 22% 70%, rgb(221 196 146 / 0.3), transparent 72%),
+    radial-gradient(46% 38% at 86% 30%, rgb(229 209 182 / 0.28), transparent 72%);
+  --cmp-panel-bg: var(--reme-white);
+  --cmp-panel-border: #dfd8c8;
+  --cmp-ink: #1d221f;
+  --cmp-ink-secondary: #464c47;
+  --cmp-panel-ink: var(--cmp-ink);
+  --cmp-panel-ink-muted: var(--cmp-ink-secondary);
+  --cmp-accent: #1d3c32;
+  --cmp-accent-hover: #132922;
+  --cmp-accent-ink: var(--reme-white);
+  --cmp-cta-bg: var(--cmp-accent);
+  --cmp-cta-bg-hover: var(--cmp-accent-hover);
+  --cmp-cta-ink: var(--cmp-accent-ink);
+  --cmp-cta-disabled-bg: #d9d5cb;
+  --cmp-cta-disabled-ink: #46453e;
+  --cmp-danger-ink: var(--status-danger-ink);
+  --cmp-danger-bg: var(--status-danger-bg);
+  --cmp-cert-status-bg: #eee5d0;
+  --cmp-cert-inactive-bg: #f3efe6;
+  --cmp-cert-emblem: #9c7d48;
+  --cmp-cert-face-bg: #fcfaf5;
+  --cmp-cert-face-ink: #18362d;
+  --cmp-cert-face-border: #d5c5a7;
+  --cmp-cert-face-accent: #68502d;
+  --cmp-cert-stub-bg: #1b3b31;
+  --cmp-ticket-action: #eedcb3;
+  --cmp-ticket-action-hover: #f7e9c7;
+  --cmp-ticket-action-ink: #162e26;
+  --cmp-gift-bow-primary: #8a734b;
+  --cmp-gift-bow-shadow: #625032;
+  --cmp-gift-bow-knot: #b39562;
+  --cmp-paper-trim: #ecd39d;
+  --cmp-paper-engraving: #e2c58a;
+  --cmp-paper-brand: #f2dfb3;
+  --cmp-paper-seal-ink: #513b1b;
+  --cmp-form-danger-ink: var(--status-danger-ink);
+  /* One horizontal frame for the header and content on every preset. */
+  --cmp-content-width: 75.25rem;
+  --cmp-gutter: clamp(1.25rem, 4cqw, 2rem);
+  /* Focus objects centred inside the frame. */
+  --cmp-certificate-width: 64rem;
+  --cmp-message-width: 33.5rem;
+
+  --surface-canvas: var(--cmp-canvas);
+  --surface-card: var(--cmp-panel-bg);
+  --surface-elevated: #ece7dc;
+  --surface-ink: var(--cmp-panel-ink);
+  --surface-ink-secondary: var(--cmp-panel-ink-muted);
+  --surface-ink-muted: var(--cmp-panel-ink-muted);
+  --surface-accent: var(--cmp-accent);
+  --surface-accent-hover: var(--cmp-accent-hover);
+  --surface-accent-ink: var(--cmp-accent-ink);
+  --surface-border: var(--cmp-panel-border);
+  --surface-focus: var(--cmp-accent);
+}
+
+/* Preset 2: Warm travertine — sunlit Roman stone, sandstone & espresso type. */
+[data-surface='campaign'][data-preset='warm-travertine'] {
+  --cmp-canvas: #f2ebe0;
+  --cmp-panel-border: #ded3bf;
+  --cmp-ink: #2e251b;
+  --cmp-ink-secondary: #4c4032;
+  --cmp-accent: #5a4c33;
+  --cmp-accent-hover: #473b27;
+  --cmp-cert-face-bg: #faf6ee;
+  --cmp-cert-face-ink: #352a1d;
+  --cmp-cert-face-border: #d2c1a4;
+  --cmp-cert-face-accent: #6c5534;
+  --cmp-cert-stub-bg: #4c3f2b;
+  --cmp-cert-status-bg: #eae0cc;
+  --cmp-cert-inactive-bg: #f3ecdf;
+  --surface-elevated: #eae0cc;
+  --cmp-cert-emblem: #987a49;
+  --cmp-ticket-action: #efd8ac;
+  --cmp-ticket-action-hover: #f7e6c4;
+  --cmp-ticket-action-ink: #2c2318;
+  --cmp-gift-bow-primary: #8a7048;
+  --cmp-gift-bow-shadow: #614d2f;
+  --cmp-gift-bow-knot: #bfa06b;
+  --cmp-paper-trim: #ecd19a;
+  --cmp-paper-engraving: #e1c386;
+  --cmp-paper-brand: #f3ddb0;
+  --cmp-paper-seal-ink: #4f3a19;
+  --cmp-stage-glow:
+    radial-gradient(58% 46% at 22% 70%, rgb(214 176 112 / 0.34), transparent 72%),
+    radial-gradient(46% 38% at 86% 30%, rgb(186 168 128 / 0.28), transparent 72%);
+}
+
+/* Preset 3: Obsidian and champagne — nocturnal obsidian, brushed antique brass & smoked quartz. */
+[data-surface='campaign']:is([data-preset='mineral-fig'], [data-preset='new-year-fir']) {
+  --cmp-canvas: #1d1915;
+  --cmp-panel-bg: #26211c;
+  --cmp-panel-border: rgba(210, 186, 128, 0.24);
+  --cmp-ink: #f5efe4;
+  --cmp-ink-secondary: #cfc4b2;
+  --cmp-panel-ink: #f5efe4;
+  --cmp-panel-ink-muted: var(--cmp-ink-secondary);
+  --cmp-form-danger-ink: #f0a69c;
+  --cmp-danger-ink: #f0a69c;
+  /* A dark field matched the ground (1.1–1.25:1) and read as a hole; paper reads as a field. */
+  --cmp-field-bg: var(--cmp-paper-field-bg);
+  --cmp-field-ink: var(--cmp-paper-field-ink);
+  --cmp-field-placeholder: var(--cmp-paper-field-placeholder);
+  --cmp-input-border: var(--cmp-paper-field-border);
+  --cmp-field-danger: var(--status-danger-ink);
+  /* The focus ring sits on the dark ground, apart from the light field. */
+  --cmp-field-focus-offset: 2px;
+  --cmp-accent: #d2ba80;
+  --cmp-accent-hover: #e1cc99;
+  --cmp-accent-ink: #1d1915;
+  --cmp-cta-disabled-bg: #3d362e;
+  --cmp-cta-disabled-ink: #b9ae9d;
+  --cmp-danger-bg: #3d2120;
+  --surface-focus: var(--cmp-cta-bg);
+  --surface-elevated: #2e2822;
+  --cmp-cert-face-bg: #faf6ef;
+  --cmp-cert-face-ink: #211c17;
+  --cmp-cert-face-border: #d2bf9a;
+  --cmp-cert-face-accent: #735a34;
+  --cmp-cert-stub-bg: #231e19;
+  --cmp-cert-status-bg: #ede2d0;
+  --cmp-cert-emblem: #a88a50;
+  --cmp-ticket-action: #dec790;
+  --cmp-ticket-action-hover: #ebd7a8;
+  --cmp-ticket-action-ink: #1d1915;
+  --cmp-gift-bow-primary: #9e814d;
+  --cmp-gift-bow-shadow: #6e5730;
+  --cmp-gift-bow-knot: #cbb078;
+  --cmp-paper-trim: #ebd49e;
+  --cmp-paper-engraving: #dfc287;
+  --cmp-paper-brand: #f0ddb0;
+  --cmp-paper-seal-ink: #4d3716;
+  --cmp-stage-glow:
+    radial-gradient(56% 46% at 22% 70%, rgb(208 182 122 / 0.18), transparent 72%),
+    radial-gradient(46% 40% at 86% 28%, rgb(138 110 74 / 0.2), transparent 72%);
+}
+
+[data-surface='campaign'][data-preset='new-year-fir'] {
+  --cmp-canvas: #12352c;
+  --cmp-header-ink: #fff8eb;
+  --cmp-stage-glow:
+    radial-gradient(ellipse at top right, #214a3e, transparent 55%),
+    radial-gradient(54% 44% at 22% 72%, rgb(227 202 145 / 0.16), transparent 72%),
+    radial-gradient(40% 34% at 90% 78%, rgb(132 61 76 / 0.32), transparent 72%);
+  --cmp-panel-bg: #193e34;
+  --cmp-ink-secondary: #dadbc9;
+  --cmp-accent: #e3ca91;
+  --cmp-accent-hover: #f2dfae;
+  --cmp-accent-ink: #132d25;
+  --cmp-cta-disabled-bg: #264a40;
+  --cmp-cta-disabled-ink: #c4d1c8;
+  --cmp-photo-panel: #153b31;
+  --cmp-cert-face-bg: #fbf8f0;
+  --cmp-cert-face-ink: #183d33;
+  --cmp-cert-face-border: #ddcaa6;
+  --cmp-cert-face-accent: #70532f;
+  --cmp-cert-stub-bg: #1a4236;
+  --cmp-cert-status-bg: #f2e8d1;
+  --cmp-cert-inactive-bg: #f6f2e8;
+  --cmp-cert-emblem: #a57839;
+  --cmp-ticket-action: #eed298;
+  --cmp-ticket-action-hover: #f8deb0;
+  --cmp-ticket-action-ink: #142820;
+  --cmp-gift-bow-primary: #a74f59;
+  --cmp-gift-bow-shadow: #853b48;
+  --cmp-gift-bow-knot: #b38545;
+  --cmp-paper-trim: #ffe2a1;
+  --cmp-paper-engraving: #edcd91;
+  --cmp-paper-brand: #f9dc9b;
+  --cmp-paper-seal-ink: #593d18;
+  --surface-elevated: #214a3e;
+}
+
+/* Preset 4: Botanical sage — silvery sage, pressed herbarium & mineral cotton paper. */
+[data-surface='campaign'][data-preset='botanical-sage'] {
+  --cmp-canvas: #f2f4ee;
+  --cmp-panel-border: #d5dcce;
+  --cmp-ink: #1d251d;
+  --cmp-ink-secondary: #445044;
+  --cmp-accent: #394f3e;
+  --cmp-accent-hover: #2d3f31;
+  --cmp-cert-face-bg: #fafbf7;
+  --cmp-cert-face-ink: #233226;
+  --cmp-cert-face-border: #c9d2be;
+  --cmp-cert-face-accent: #4c5f4c;
+  --cmp-cert-stub-bg: #324637;
+  --cmp-cert-status-bg: #e5ebdd;
+  --cmp-cert-inactive-bg: #eff2ea;
+  --surface-elevated: #e5ebdd;
+  --cmp-cert-emblem: #6e7e64;
+  --cmp-ticket-action: #e3ead7;
+  --cmp-ticket-action-hover: #eef4e5;
+  --cmp-ticket-action-ink: #1f2e22;
+  --cmp-gift-bow-primary: #5e725c;
+  --cmp-gift-bow-shadow: #41513f;
+  --cmp-gift-bow-knot: #8f9b7e;
+  --cmp-paper-trim: #d9e1cc;
+  --cmp-paper-engraving: #ced8bf;
+  --cmp-paper-brand: #e7edd9;
+  --cmp-paper-seal-ink: #354331;
+  --cmp-stage-glow:
+    radial-gradient(58% 46% at 22% 70%, rgb(166 190 154 / 0.34), transparent 72%),
+    radial-gradient(46% 38% at 86% 30%, rgb(216 218 186 / 0.28), transparent 72%);
+}
+
+/* Preset 5: Warm clay — unglazed terracotta ceramics, ochre pigment & sunlit porcelain. */
+[data-surface='campaign'][data-preset='warm-terracotta'] {
+  --cmp-canvas: #f7f1eb;
+  --cmp-panel-border: #e2cfc0;
+  --cmp-ink: #2e211c;
+  --cmp-ink-secondary: #5e493f;
+  --cmp-accent: #7e4332;
+  --cmp-accent-hover: #673628;
+  --cmp-cert-face-bg: #fbf7f2;
+  --cmp-cert-face-ink: #3c2720;
+  --cmp-cert-face-border: #d9beaa;
+  --cmp-cert-face-accent: #7e4d3b;
+  --cmp-cert-stub-bg: #633c30;
+  --cmp-cert-status-bg: #f1e2d4;
+  --cmp-cert-inactive-bg: #f8eee6;
+  --surface-elevated: #f1e2d4;
+  --cmp-cert-emblem: #a66c54;
+  --cmp-ticket-action: #f4d5bd;
+  --cmp-ticket-action-hover: #fae4d2;
+  --cmp-ticket-action-ink: #352019;
+  --cmp-gift-bow-primary: #a6614d;
+  --cmp-gift-bow-shadow: #7a4232;
+  --cmp-gift-bow-knot: #c99779;
+  --cmp-paper-trim: #f0ceb4;
+  --cmp-paper-engraving: #e6bf9f;
+  --cmp-paper-brand: #f6dec9;
+  --cmp-paper-seal-ink: #5a3425;
+  --cmp-stage-glow:
+    radial-gradient(58% 46% at 22% 70%, rgb(224 162 126 / 0.3), transparent 72%),
+    radial-gradient(46% 38% at 86% 30%, rgb(232 186 168 / 0.3), transparent 72%);
+}
+
+/*
+ * One wheel drawing, three tones. The rim is a flat band between hairlines with a peg at each
+ * divider, the hub is a flat disc in a ring of the rim's colour, and the pointer is one finial
+ * at 12 o'clock. The only depth is one soft shadow under the wheel.
+ */
+[data-wheel-rim='architectural'] {
+  /* Brushed champagne: the one warm metal on a light page. */
+  --wheel-band: #ddcba0;
+  --wheel-band-line: #9e844f;
+  --wheel-divider: #9c8e70;
+  --wheel-ring: #8c7f60;
+  --wheel-highlight: var(--reme-olive-600);
+  --wheel-hub-bg: #fbf9f5;
+  --wheel-hub-line: #a89a7b;
+  --wheel-hub-ink: var(--reme-ink-900);
+  --wheel-pointer-a: #22201d;
+  --wheel-pointer-b: #45403a;
+  --wheel-pointer-line: #ddd5c7;
+  --wheel-pointer-dot: var(--reme-olive-400);
+  --wheel-depleted: #f2efe8;
+  --wheel-depleted-ink: var(--reme-stone-700);
+  --wheel-hatch: #c2b9a9;
+  /* One soft shadow lifts the wheel off a photograph without making it heavy. */
+  --wheel-shadow: 0 2px 6px -2px rgb(58 44 23 / 16%), 0 24px 48px -24px rgb(58 44 23 / 26%);
+}
+
+/* A bronze band, not a black frame: the darkest thing on a light page stays the action. */
+[data-wheel-rim='sculpted'] {
+  --wheel-band: #75664f;
+  --wheel-band-line: #d9ccab;
+  --wheel-divider: #b3a585;
+  --wheel-ring: #75664f;
+  --wheel-highlight: #6c5e49;
+  --wheel-hub-bg: #faf7f2;
+  --wheel-hub-line: #b9a77f;
+  --wheel-hub-ink: #322920;
+  --wheel-pointer-a: #2b241d;
+  --wheel-pointer-b: #4a3f33;
+  --wheel-pointer-line: #d6cca6;
+  --wheel-pointer-dot: #d6cca6;
+  --wheel-depleted: #eae3d6;
+  --wheel-depleted-ink: #5f5447;
+  --wheel-hatch: #b9ae9a;
+  --wheel-shadow: 0 2px 6px -2px rgb(58 44 23 / 18%), 0 24px 48px -24px rgb(58 44 23 / 28%);
+}
+
+[data-preset='botanical-sage'] [data-wheel-rim='architectural'] {
+  --wheel-band: #d3dacb;
+  --wheel-band-line: #7e8c74;
+  --wheel-divider: #8c9782;
+  --wheel-ring: #6c7a62;
+  --wheel-highlight: #394f3e;
+  --wheel-hub-bg: #fafbf7;
+  --wheel-hub-line: #929f88;
+  --wheel-hub-ink: #1d251d;
+  --wheel-pointer-dot: #394f3e;
+}
+
+/* Warm clay: the sculpted band turns umber clay instead of olive bronze, so the rim, the
+   terracotta wedges and the action read as one family. */
+[data-preset='warm-terracotta'] [data-wheel-rim='sculpted'] {
+  --wheel-band: #5e4034;
+  --wheel-band-line: #e3cbb5;
+  --wheel-divider: #b89a86;
+  --wheel-ring: #5e4034;
+  --wheel-highlight: #6e4232;
+  --wheel-hub-line: #c4a690;
+  --wheel-hub-ink: #2e221d;
+  --wheel-pointer-a: #2e221d;
+  --wheel-pointer-b: #4a3329;
+  --wheel-pointer-line: #e3cbb5;
+  --wheel-pointer-dot: #e3cbb5;
+  --wheel-hatch: #c2ab9a;
+}
+
+[data-wheel-rim='medallion'] {
+  --wheel-band: #2c261f;
+  --wheel-band-line: rgba(207, 184, 124, 0.7);
+  --wheel-divider: #241f1a;
+  --wheel-ring: var(--reme-champagne);
+  --wheel-highlight: var(--reme-champagne);
+  --wheel-hub-bg: #231e19;
+  --wheel-hub-line: rgba(207, 184, 124, 0.7);
+  --wheel-hub-ink: #f5efe4;
+  --wheel-pointer-a: #f5efe4;
+  --wheel-pointer-b: #d5c398;
+  --wheel-pointer-line: rgba(36, 31, 26, 0.35);
+  --wheel-pointer-dot: #241f1a;
+  --wheel-depleted: #463f36;
+  --wheel-depleted-ink: #d6cebf;
+  --wheel-hatch: #786f62;
+  --wheel-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.4), 0 28px 56px -28px rgb(0 0 0 / 0.6);
+}
+
+[data-preset='new-year-fir'] [data-wheel-rim='medallion'] {
+  --wheel-band: #e6cd97;
+  --wheel-band-line: #967848;
+  --wheel-divider: #b6a077;
+  --wheel-ring: #8d7346;
+  --wheel-hub-bg: #fcf8ef;
+  --wheel-hub-line: #ad8f53;
+  --wheel-hub-ink: #261f18;
+  --wheel-pointer-a: #29241f;
+  --wheel-pointer-b: #453f35;
+  --wheel-pointer-line: #a69163;
+  --wheel-pointer-dot: #efd7a4;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-surface: var(--surface-card);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-ink: var(--surface-ink);
+  --color-ink-secondary: var(--surface-ink-secondary);
+  --color-ink-muted: var(--surface-ink-muted);
+  --color-accent: var(--surface-accent);
+  --color-accent-hover: var(--surface-accent-hover);
+  --color-accent-ink: var(--surface-accent-ink);
+  --color-border: var(--surface-border);
+  --color-border-strong: var(--surface-border-strong);
+  --color-control-border: var(--surface-control-border);
+  --color-focus: var(--surface-focus);
+  --color-status-success: var(--surface-status-success);
+  --color-status-success-bg: var(--surface-status-success-bg);
+  --color-status-success-border: var(--surface-status-success-border);
+  --color-status-warning: var(--surface-status-warning);
+  --color-status-warning-bg: var(--surface-status-warning-bg);
+  --color-status-warning-border: var(--surface-status-warning-border);
+  --color-status-danger: var(--surface-status-danger);
+  --color-status-danger-bg: var(--surface-status-danger-bg);
+  --color-status-danger-border: var(--surface-status-danger-border);
+  --color-status-danger-strong: var(--status-danger-strong);
+  /* Text on the solid danger fill of a confirmation button. */
+  --color-status-danger-ink: var(--reme-white);
+  --color-status-success-dot: var(--status-success-dot);
+  --color-status-warning-dot: var(--status-warning-dot);
+  --color-status-danger-dot: var(--status-danger-dot);
+  --color-badge-neutral-bg: var(--badge-neutral-bg);
+  --color-badge-neutral-ink: var(--badge-neutral-ink);
+  --color-badge-neutral-dot: var(--badge-neutral-dot);
+  --color-badge-brand-bg: var(--badge-brand-bg);
+  --color-badge-brand-ink: var(--badge-brand-ink);
+  --color-badge-brand-dot: var(--badge-brand-dot);
+  /* Operational neutrals: a switch is off on a light track with a visible outline (3.7:1). */
+  --color-track: var(--stone-150);
+  --color-track-border: var(--stone-500);
+  --color-control-disabled: var(--stone-100);
+  --color-control-disabled-ink: var(--stone-ink-500);
+  --color-meter-idle: var(--stone-400);
+  --color-scrim: var(--reme-ink-900);
+  --color-thumb: var(--reme-white);
+  /* Cabinet frame: page header and content share one left edge; work pages cap the column. */
+  --z-index-header: 30;
+  --z-index-overlay: 40;
+  --z-index-dialog: 50;
+  --z-index-toast: 60;
+  --spacing-target: 2.75rem;
+  --spacing-frame-gutter: 1rem;
+  --spacing-frame-gutter-wide: 1.5rem;
+  --container-frame: 75rem;
+  --container-work: 57.5rem;
+  --color-chart-issued: var(--stone-500);
+  --color-chart-active: #788e70;
+  --font-sans: var(--font-family-ui);
+  --font-mono: var(--font-family-mono);
+  /* Shared type scale (size / line height). Nothing below 12px outside the wheel SVG. */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  /* Workspace data and dense desktop controls (precise pointer from 1024px). */
+  --text-data: 0.875rem;
+  --text-data--line-height: 1.25rem;
+  --text-section: 1.125rem;
+  --text-section--line-height: 1.625rem;
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.875rem;
+  --text-title-lg: 1.875rem;
+  --text-title-lg--line-height: 2.25rem;
+  --radius-sm: var(--radius-sm-token);
+  --radius-control: var(--radius-control-token);
+  --radius-card: var(--radius-card-token);
+}

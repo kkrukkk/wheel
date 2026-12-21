@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Nuxt build & cache
+.nuxt/
+.output/
+.nitro/
+.cache/
+dist/
+
+# Environment & secrets
+.env*
+!.env.example
+
+# Local SQLite database & uploads
+/data/
+/uploads/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Test artifacts
+coverage/
+playwright-report/
+blob-report/
+playwright/.cache/
+test-results/
+tests/.tmp/
+/.codex/
+.impeccable/
+.github/modernize/.runtime/
+
+# OS, Python & editor
+.DS_Store
+Thumbs.db
+*.log
+__pycache__/
+*.pyc
+
+# Local scratch (screenshots, audits)
+.tmp/

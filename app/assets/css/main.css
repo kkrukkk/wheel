@@ -1,0 +1,554 @@
+@import 'tailwindcss';
+@import './fonts.css';
+@import './tokens.css';
+@import './campaign-frame.css';
+@import './ticket.css';
+
+/*
+ * Control scale: 44px by default (touch, narrow, tablet). `dense:` drops to 36px only
+ * with a precise pointer from 1024px.
+ */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+@custom-variant dense (@media (min-width: 64rem) and (hover: hover) and (pointer: fine));
+
+@layer base {
+  html {
+    font-family: var(--font-family-ui);
+    color: var(--surface-ink);
+    background-color: var(--surface-canvas);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Workspace pages differ in length: keep the scrollbar track visible on desktop so switching
+     tabs never shifts the layout sideways or leaves an unstyled notch beside the white topbar. */
+  html:has([data-surface='admin']):not(:has([data-campaign-editor])) {
+    scrollbar-gutter: stable;
+    scroll-padding-block-start: 4rem;
+  }
+
+  /* The track is always reserved, so the dialog scroll lock's inline scrollbar compensation
+     would push the page sideways by its width. */
+  html:has([data-surface='admin']):not(:has([data-campaign-editor])) body {
+    padding-inline-end: 0 !important;
+  }
+
+  html:has([data-surface='admin']) {
+    background-color: var(--stone-50);
+  }
+
+  @media (min-width: 48rem) {
+    html:has([data-surface='admin']):not(:has([data-campaign-editor])) {
+      overflow-y: scroll;
+    }
+
+    /* While <html> scrolls itself, the lock's overflow on <body> cannot stop the page behind a
+       dialog. Reka marks the lock with --scrollbar-width on <html>: freeze the page then. */
+    html:has([data-surface='admin']):not(:has([data-campaign-editor]))[style*='--scrollbar-width'] {
+      overflow-y: hidden;
+    }
+  }
+
+  ::selection {
+    color: var(--surface-accent-ink);
+    background: var(--surface-accent);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--surface-accent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :is(button, select, summary):not(:disabled, [aria-disabled='true']) {
+      cursor: pointer;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--surface-focus);
+    outline-offset: 2px;
+  }
+
+  /* Prevent iOS Safari input auto-zoom on mobile touch viewports (< 768px) */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: max(1rem, 16px);
+    }
+  }
+}
+
+/* Native select indicator suppression for custom Lucide chevron */
+select.ui-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+
+select.ui-select::picker-icon {
+  display: none;
+}
+
+/* Signature Geologica architectural display setting (faithful to Re'Me sans-serif brandbook) */
+.reme-display {
+  font-family: var(--font-family-display);
+  font-variation-settings:
+    'wght' 380,
+    'CRSV' 0,
+    'SHRP' 0;
+}
+
+/* On the patient pages display type is one light step: hero, nominal and status titles alike. */
+[data-surface='campaign'] .reme-display {
+  font-variation-settings:
+    'wght' 290,
+    'CRSV' 0,
+    'SHRP' 0;
+}
+
+/* Components, so utilities on the element (w-full, px-4) still win. */
+@layer components {
+  .ui-panel {
+    @apply min-w-0 rounded-card border border-border bg-surface p-4 sm:p-5;
+  }
+
+  .ui-filter-bar {
+    @apply grid grid-cols-1 items-center gap-2 @[24rem]:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] @work:flex @work:justify-between;
+  }
+
+  .ui-list {
+    @apply min-w-0 overflow-hidden rounded-card border border-border bg-surface text-data;
+  }
+
+  .ui-list-heading {
+    @apply border-b border-border bg-canvas/60 text-label font-medium text-ink-secondary;
+  }
+
+  .ui-disclosure {
+    @apply flex min-h-target w-full cursor-pointer list-none items-center justify-between gap-3 rounded-control text-left text-data font-medium text-ink-secondary hover:text-ink dense:min-h-9 [&::-webkit-details-marker]:hidden;
+  }
+
+  .ui-thumbnail {
+    @apply relative flex min-w-0 flex-col overflow-hidden rounded-control border border-border bg-surface text-left enabled:hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-60 aria-pressed:border-accent aria-pressed:font-semibold aria-pressed:text-accent aria-pressed:ring-1 aria-pressed:ring-accent;
+  }
+
+  .ui-thumbnail[aria-pressed='true']::after {
+    content: '';
+    @apply absolute right-2 top-2 size-5 rounded-full bg-accent bg-center bg-no-repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 10 3 3 7-7'/%3E%3C/svg%3E");
+  }
+
+  /* Tab panels and pressed options are different controls with the same visual states. */
+  .ui-segmented {
+    @apply gap-0.5 rounded-control bg-surface-elevated p-0.5;
+  }
+
+  .ui-segmented > button {
+    @apply inline-flex min-h-target min-w-target items-center justify-center gap-1 rounded-sm px-2.5 text-label font-medium text-ink-secondary transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 dense:min-h-8 enabled:hover:text-ink;
+
+    &:is([aria-pressed='true'], [aria-selected='true']) {
+      @apply bg-surface font-semibold text-accent;
+      box-shadow:
+        inset 0 0 0 1px var(--surface-border),
+        0 1px 2px rgb(58 44 23 / 0.08),
+        0 3px 8px -4px rgb(58 44 23 / 0.16);
+    }
+  }
+
+  /* The input wrapper, native select and textarea share one outline and focus state. */
+  .ui-field {
+    @apply rounded-control border border-control-border bg-surface text-body text-ink dense:text-data;
+    transition:
+      border-color var(--duration-fast),
+      box-shadow var(--duration-fast);
+
+    &:is(:disabled, [data-disabled], :has(> input:disabled)) {
+      @apply cursor-not-allowed bg-surface-elevated text-ink-muted;
+      box-shadow: none;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(
+          :disabled,
+          [data-disabled],
+          :has(> input:disabled),
+          [aria-invalid='true'],
+          [data-invalid],
+          :focus-within
+        ) {
+        border-color: var(--surface-ink-muted);
+      }
+    }
+
+    &:focus-within {
+      border-color: var(--surface-focus);
+      outline: 2px solid var(--surface-focus);
+      outline-offset: -2px;
+      box-shadow: none;
+    }
+
+    &:is([aria-invalid='true'], [data-invalid]) {
+      border-color: var(--surface-status-danger);
+      outline-color: var(--surface-status-danger);
+    }
+  }
+
+  /* In a Tilda frame the parent owns the safe area. Keep the full-bleed paper on standalone pages. */
+  html[data-surface='campaign'] [data-surface='campaign'].min-h-dvh {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    --campaign-viewport-height: calc(
+      100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .campaign-header {
+    background-color: var(--cmp-header-bg);
+  }
+
+  .campaign-header:has(.holiday-wordmark) {
+    --cmp-header-bg: var(--cmp-canvas);
+    --cmp-header-ink: var(--cmp-ink);
+  }
+
+  @container (width < 34rem) {
+    [data-portrait]:not([data-preset='new-year-fir']) .campaign-header {
+      background-color: color-mix(in srgb, var(--cmp-header-bg) 78%, transparent);
+    }
+  }
+
+  /* Extend the header through the safe area without shifting its contents. */
+  html[data-surface='campaign'] .min-h-dvh > .campaign-header {
+    margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * env(safe-area-inset-right)) 0
+      calc(-1 * env(safe-area-inset-left));
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  .campaign-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    max-inline-size: var(--cmp-content-width);
+    min-block-size: 3.5rem;
+    margin-inline: auto;
+    padding-inline: var(--cmp-gutter);
+  }
+
+  @container (min-width: 48rem) {
+    .campaign-header-inner {
+      min-block-size: 4.5rem;
+    }
+  }
+
+  /*
+   * A single shape for drawing, choosing a gift and booking. Only the main action has a fill.
+   */
+  .campaign-cta {
+    display: flex;
+    /* The height of the form's fields (--contact-target), so a form reads as one set. */
+    min-height: 3rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1.25rem;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    position: relative;
+    overflow: hidden;
+    color: var(--cmp-cta-ink);
+    /* A flat fill in the preset's own colour: the action is the darkest or brightest thing, not the shiniest. */
+    background-color: var(--cmp-cta-bg);
+    /* Transparent, so the button keeps its edge in forced-colors mode. */
+    border: 1px solid transparent;
+    border-radius: 2rem;
+    box-shadow: var(--shadow-campaign-cta);
+    font-size: var(--text-body);
+    font-weight: 500;
+    line-height: var(--text-body--line-height);
+    transition:
+      background-color var(--duration-fast) var(--ease-out-standard),
+      box-shadow var(--duration-fast) var(--ease-out-standard),
+      transform var(--duration-base) var(--ease-out-standard);
+  }
+
+  @container campaign-page (min-width: 68rem) {
+    .campaign-cta {
+      min-height: 3.25rem;
+      font-size: var(--text-section);
+    }
+  }
+
+  .campaign-cta:focus-visible {
+    outline: 2px solid var(--cmp-ink);
+    outline-offset: 3px;
+  }
+
+  .campaign-cta:active:not(:disabled, [aria-disabled='true']) {
+    background-color: var(--cmp-cta-bg-hover);
+    box-shadow: none;
+    transform: scale(0.985);
+    transition-duration: var(--duration-instant);
+  }
+
+  .campaign-cta:disabled,
+  .campaign-cta[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.82;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .campaign-cta:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: var(--cmp-cta-bg-hover);
+      box-shadow: var(--shadow-campaign-cta-hover);
+      transform: translateY(-1px);
+    }
+
+    /* A press beats the hover lift: the button goes down under the pointer. */
+    .campaign-cta:hover:active:not(:disabled, [aria-disabled='true']) {
+      box-shadow: none;
+      transform: scale(0.985);
+      transition-duration: var(--duration-instant);
+    }
+  }
+
+  .campaign-cta.campaign-bot {
+    --cmp-cta-ink: var(--reme-ink-900);
+    --cmp-cta-bg: #fff;
+    --cmp-cta-bg-hover: #f4f2ed;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding-inline: 0.875rem;
+    border-radius: var(--radius-card-token);
+    font-size: var(--text-body);
+    font-weight: 500;
+    box-shadow: none;
+  }
+  .campaign-bot .bot-arrow {
+    color: var(--reme-stone-600);
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .campaign-bot .bot-arrow {
+      transition: transform var(--duration-fast) var(--ease-out-standard);
+    }
+    .campaign-bot:enabled:hover .bot-arrow {
+      transform: translate(2px, -2px);
+    }
+  }
+
+  /* A secondary action on the campaign surface: a text link with a 44px target. */
+  .campaign-text-link {
+    display: inline-flex;
+    min-height: var(--spacing-target);
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding-inline: 0.5rem;
+    border-radius: var(--radius-control-token);
+    font-size: var(--text-body);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 4px;
+    transition: text-decoration-color var(--duration-fast) var(--ease-out-standard);
+  }
+
+  /* The skip under a card being scratched: the main button's place and height, a link's weight. */
+  .campaign-skip {
+    display: flex;
+    min-height: 3.25rem;
+    color: var(--cmp-ink);
+  }
+
+  .campaign-skip[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .campaign-skip:focus-visible {
+    outline: 2px solid var(--cmp-ink);
+    outline-offset: 3px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .campaign-text-link:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    /* Colour still changes on press; the button no longer lifts or shrinks. */
+    .campaign-cta {
+      transition:
+        background-color var(--duration-fast) var(--ease-out-standard),
+        box-shadow var(--duration-fast) var(--ease-out-standard);
+    }
+
+    .campaign-cta:is(:hover, :active):not(:disabled, [aria-disabled='true']),
+    .campaign-cta:hover:active:not(:disabled, [aria-disabled='true']) {
+      transform: none;
+    }
+  }
+}
+
+/*
+ * Shared motion. Every effect is a CSS animation on transform and opacity, so the reduced-motion
+ * rule below collapses it to its end state. Enter uses --ease-out-standard; exit is shorter.
+ */
+@keyframes reme-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes reme-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Content arriving: a short rise into place. */
+@keyframes reme-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--reme-rise-distance, 8px));
+  }
+}
+
+/* A centred dialog or a popover: grows from slightly smaller. */
+@keyframes reme-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+
+@keyframes reme-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* A small confirmation mark (copied, redeemed): scales up without overshoot. */
+@keyframes reme-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+.animate-reme-mark {
+  animation: reme-mark-in var(--duration-base) var(--ease-out-standard) both;
+}
+
+/* A field or form message: appears where it is, nudged from above. */
+.animate-reme-message {
+  --reme-rise-distance: -4px;
+  animation: reme-rise var(--duration-fast) var(--ease-out-standard) both;
+}
+
+/* Vue <TransitionGroup name="reme-toast">: toasts rise in and fade out; the rest close the gap. */
+.reme-toast-enter-active {
+  animation: reme-rise var(--duration-base) var(--ease-out-standard) both;
+}
+
+.reme-toast-leave-active {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  animation: reme-pop-out var(--duration-fast) var(--ease-out-standard) both;
+}
+
+.reme-toast-move {
+  transition: transform var(--duration-base) var(--ease-out-standard);
+}
+
+/* Reka overlays expose data-state; Presence waits for the exit animation before unmounting. */
+.reme-overlay[data-state='open'] {
+  animation: reme-fade-in var(--duration-base) var(--ease-out-standard);
+}
+
+.reme-overlay[data-state='closed'] {
+  animation: reme-fade-out var(--duration-fast) var(--ease-out-standard) both;
+}
+
+.reme-popover {
+  transform-origin: var(
+    --reka-dropdown-menu-content-transform-origin,
+    var(--reka-popover-content-transform-origin, top)
+  );
+}
+
+.reme-popover[data-state='open'] {
+  animation: reme-pop-in var(--duration-fast) var(--ease-out-standard);
+}
+
+.reme-popover[data-state='closed'] {
+  animation: reme-pop-out var(--duration-instant) var(--ease-out-standard) both;
+}
+
+/*
+ * Reduced motion: nothing moves or scales, but things still fade and change colour, and a loading
+ * spinner or skeleton keeps showing work. The shared keyframes keep their names and lose the
+ * transform, so every `animate-reme-*` and Reka overlay becomes a plain fade.
+ */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes reme-rise {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes reme-pop-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes reme-pop-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes reme-mark-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  *,
+  *::before,
+  *::after {
+    /* A staggered element must not wait invisible for its turn. */
+    animation-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Rows that close a toast's gap move at once. */
+  .reme-toast-move {
+    transition: none;
+  }
+}
+
+/* Paper copies of certificates and consent records. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: var(--reme-white) !important;
+    color: var(--reme-ink-900) !important;
+  }
+}

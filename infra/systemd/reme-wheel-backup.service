@@ -1,0 +1,17 @@
+[Unit]
+Description=Re'Me Clinic Wheel — Encrypted SQLite WAL & Media Backup
+
+[Service]
+Type=oneshot
+User=remewheel
+Group=remewheel
+EnvironmentFile=/etc/reme-wheel/reme-wheel.env
+ExecStart=/opt/reme-wheel/current/infra/scripts/backup.sh
+NoNewPrivileges=true
+UMask=0077
+CapabilityBoundingSet=
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/reme-wheel /var/backups/reme-wheel

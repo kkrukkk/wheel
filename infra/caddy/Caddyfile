@@ -1,0 +1,65 @@
+# Re'Me Clinic Wheel of Fortune — Dual-Subdomain Caddy Configuration
+# Public campaigns & certificates:  https://wheel.reme-clinic.ru
+# Authenticated clinic workspace:   https://admin-wheel.reme-clinic.ru
+# Existing Tilda website:           https://reme-clinic.ru (unchanged, hosted on Tilda)
+
+{$WHEEL_PUBLIC_HOST:wheel.reme-clinic.ru} {
+	encode zstd gzip
+
+	# Defense-in-depth at proxy edge: never expose admin UI or auth endpoints on the public host
+	@admin_paths {
+		path /admin /admin/* /api/admin /api/admin/* /api/auth /api/auth/* /design-gallery /design-gallery/*
+	}
+	handle @admin_paths {
+		header Cache-Control "no-store"
+		header X-Robots-Tag "noindex, nofollow"
+		respond "Not Found" 404
+	}
+
+	# Planned maintenance mode: touch /srv/maintenance/ENABLED
+	@maintenance file {
+		root {$WHEEL_MAINTENANCE_ROOT:/srv/maintenance}
+		try_files /ENABLED
+	}
+	handle @maintenance {
+		header Cache-Control "no-store"
+		header Retry-After "120"
+		header Content-Type "text/html; charset=utf-8"
+		root * {$WHEEL_MAINTENANCE_ROOT:/srv/maintenance}
+		rewrite * /index.html
+		file_server {
+			status 503
+		}
+	}
+
+	request_body {
+		max_size 6MB
+	}
+
+	reverse_proxy {$WHEEL_UPSTREAM:127.0.0.1:3000}
+
+	# Automatic branded static Maintenance Fallback during restarts/outages
+	handle_errors {
+		@down expression `{err.status_code} in [502, 503, 504]`
+		handle @down {
+			header Retry-After "120"
+			header Cache-Control "no-store"
+			header Content-Type "text/html; charset=utf-8"
+			root * {$WHEEL_MAINTENANCE_ROOT:/srv/maintenance}
+			rewrite * /index.html
+			file_server
+		}
+	}
+}
+
+{$WHEEL_ADMIN_HOST:admin-wheel.reme-clinic.ru} {
+	encode zstd gzip
+
+	header X-Robots-Tag "noindex, nofollow"
+
+	request_body {
+		max_size 6MB
+	}
+
+	reverse_proxy {$WHEEL_UPSTREAM:127.0.0.1:3000}
+}

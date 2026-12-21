@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Encrypted Backup Timer for Re'Me Clinic Wheel
+
+[Timer]
+OnCalendar=*-*-* 00:15:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
