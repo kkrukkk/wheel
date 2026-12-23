@@ -40,7 +40,7 @@ function handleUpdate(val: boolean) {
       :for="switchId"
       class="min-w-0 flex-1 cursor-pointer select-none group-has-disabled/switch:cursor-not-allowed group-has-disabled/switch:opacity-60"
     >
-      <span class="block text-body font-medium text-ink dense:text-data">
+      <span class="block text-body font-medium text-balance text-ink dense:text-data">
         <slot>{{ label }}</slot>
       </span>
       <span

@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import RemeMark from '~/components/brand/RemeMark.vue'
-import type { PresetId } from '~~/shared/constants/presets'
-import type { Mechanic } from '~~/shared/domain/mechanic'
-import { paperColors } from '~~/shared/domain/mechanic'
+import { getPresetById, type PresetId } from '~~/shared/constants/presets'
 
 defineProps<{
-  mechanic: Exclude<Mechanic, 'wheel'>
   preset: PresetId
   open?: boolean
 }>()
@@ -13,66 +10,42 @@ defineProps<{
 
 <template>
   <div
-    class="paper"
-    :class="[mechanic, { opened: open }]"
-    :style="{ '--paper': paperColors[preset] }"
+    class="paper envelope"
+    :class="{ opened: open }"
+    :style="{ '--paper': getPresetById(preset).envelope }"
   >
-    <template v-if="mechanic === 'envelope'">
-      <div class="flap" aria-hidden="true">
-        <div class="fold">
-          <svg viewBox="0 0 540 340" aria-hidden="true" class="relative z-10">
-            <path
-              d="M0 10L270 218L540 10"
-              fill="none"
-              stroke="var(--cmp-paper-trim, #ffe2a1)"
-              stroke-width="1.5"
-              opacity=".75"
-            />
-          </svg>
-        </div>
-        <div class="seal"><RemeMark variant="monogram" class="w-[55%]" /></div>
-      </div>
-      <div class="insert" aria-hidden="true">
-        <slot />
-      </div>
-      <div class="pocket" aria-hidden="true" />
-    </template>
-    <template v-else>
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 540 340"
-        class="engraving"
-        fill="none"
-        stroke="var(--cmp-paper-engraving, #edcd91)"
-      >
-        <g stroke-width=".85" opacity=".55">
+    <div class="flap" aria-hidden="true">
+      <div class="fold">
+        <svg viewBox="0 0 540 340" aria-hidden="true" class="relative z-10">
           <path
-            v-for="i in 32"
-            :key="i"
-            :d="`M-60 ${92 + i * 6} C${i * 8} 42 ${85 + i * 8} ${290 - i * 9} ${162 + i * 9} -30 M600 ${248 - i * 6} C${540 - i * 8} 298 ${455 - i * 8} ${50 + i * 9} ${378 - i * 9} 370`"
+            d="M0 10L270 218L540 10"
+            fill="none"
+            stroke="#ffe2a1"
+            stroke-width="1.5"
+            opacity=".75"
           />
-        </g>
-        <path d="M33 16H507Q507 33 524 33V307Q507 307 507 324H33Q33 307 16 307V33Q33 33 33 16Z" />
-        <path d="M12 12H528V328H12Z" opacity=".45" />
-      </svg>
-      <RemeMark aria-hidden="true" class="engraved-brand" />
-      <div class="gilt"><slot /></div>
-    </template>
+        </svg>
+      </div>
+      <div class="seal"><RemeMark variant="monogram" class="w-[55%]" /></div>
+    </div>
+    <div class="insert" aria-hidden="true">
+      <slot />
+    </div>
+    <div class="pocket" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
 /* Decoration only: the open flap rises above the card and must not take taps meant for the form.
-   The scratch canvas and the open button in GiftReveal take pointer events on their own. */
+   The open button in GiftReveal takes pointer events on its own. */
 .paper {
   position: relative;
   isolation: isolate;
   pointer-events: none;
   width: 100%;
   aspect-ratio: 540/340;
-  color: var(--cmp-paper-brand, #f9dc9b);
+  color: #f9dc9b;
 }
-.scratch,
 .envelope::before {
   background: linear-gradient(
     140deg,
@@ -91,13 +64,11 @@ defineProps<{
   border-radius: inherit;
 }
 .envelope {
-  border-radius: 0.6cqw;
-  perspective: 190cqw;
+  border-radius: 2.4cqw;
 }
 .flap,
 .pocket,
-.fold,
-.engraving {
+.fold {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -136,8 +107,6 @@ defineProps<{
 }
 .flap {
   z-index: 2;
-  transform-origin: top;
-  transform-style: preserve-3d;
 }
 .fold {
   filter: drop-shadow(0 1.5cqw 1.4cqw #160e0860);
@@ -160,7 +129,7 @@ defineProps<{
   display: grid;
   place-items: center;
   border-radius: 48% 52% 51% 49% / 49% 48% 52% 51%;
-  color: var(--cmp-paper-seal-ink, #593d18);
+  color: #593d18;
   background: conic-gradient(
     from 0.7turn,
     #fae6af,
@@ -177,8 +146,6 @@ defineProps<{
     inset 0.25cqw 0.4cqw 0.2cqw #ffefbbaa,
     inset -0.25cqw -0.5cqw 0.3cqw #68451d99,
     0 1.3cqw 2.3cqw #10080380;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
   overflow: hidden;
 }
 .seal::before {
@@ -196,83 +163,42 @@ defineProps<{
 }
 .insert {
   position: absolute;
-  inset: 5% 9% 0;
+  inset: 5% 9% auto;
   overflow: hidden;
   container-type: inline-size;
-  background: var(--cmp-cert-face-bg);
-  border-radius: var(--radius-card-token);
+  background: var(--cmp-paper);
+  border-radius: var(--cmp-radius);
   opacity: 0;
 }
 .opened.envelope {
   transform: translateY(26%);
 }
 .opened .flap {
-  transform: rotateX(178deg) scaleY(0.72);
-  z-index: -1;
-}
-/* WebKit can paint the seal through the back of the folded flap. */
-.opened .seal {
+  opacity: 0;
   visibility: hidden;
 }
 .opened .insert {
   transform: translateY(-56%);
   opacity: 1;
 }
-.opened.scratch .gilt {
-  background: var(--cmp-cert-face-bg);
-}
-.scratch {
-  overflow: hidden;
-  border-radius: 3.3cqw;
-}
-.engraved-brand {
-  position: absolute;
-  top: 8.5%;
-  left: 40%;
-  width: 20%;
-}
-.gilt {
-  position: absolute;
-  inset: 24% 6% 9%;
-  border-radius: 1.6cqw;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  color: #422e16;
-  background: linear-gradient(
-    118deg,
-    color-mix(in srgb, #d8aa62, var(--paper) 14%),
-    color-mix(in srgb, #fff0ca, var(--paper) 14%) 34%,
-    color-mix(in srgb, #e3ba76, var(--paper) 14%) 61%,
-    color-mix(in srgb, #c49859, var(--paper) 14%)
-  );
-}
 @media (prefers-reduced-motion: no-preference) {
   .opened.envelope {
-    animation: lower 0.7s cubic-bezier(0.19, 0.8, 0.19, 1) both;
+    animation: lower 0.55s cubic-bezier(0.19, 0.8, 0.19, 1) both;
   }
   /* Let the paper fall away independently of the ticket that remains in place. */
   .opened.envelope::before,
   .opened .pocket {
-    animation: release 0.4s 0.78s ease-in forwards;
+    animation: release 0.31s 0.59s ease-in forwards;
   }
   .opened .flap {
-    animation:
-      open-flap 0.46s cubic-bezier(0.4, 0, 0.23, 1) both,
-      release 0.4s 0.78s ease-in forwards;
+    animation: lift-flap 0.36s 0.04s cubic-bezier(0.4, 0, 0.6, 1) both;
+    transition: visibility 0s 0.4s;
   }
   .opened .seal {
-    transition: visibility 0s 165ms;
+    animation: break-seal 0.3s var(--ease-out-standard) both;
   }
   .opened .insert {
-    animation: rise 0.82s 0.17s cubic-bezier(0.4, 0, 0.15, 1) both;
-  }
-  .seal::after {
-    content: '';
-    position: absolute;
-    inset: -15%;
-    background: linear-gradient(110deg, transparent 39%, #fffbe695 50%, transparent 61%);
-    animation: glint 1.3s 0.45s both;
+    animation: rise 0.65s 0.12s cubic-bezier(0.4, 0, 0.15, 1) both;
   }
 }
 @keyframes release {
@@ -286,20 +212,23 @@ defineProps<{
     transform: translateY(0);
   }
 }
-@keyframes open-flap {
-  0% {
-    transform: rotateX(0deg);
-    z-index: 2;
+/* The wax lets go, then the flap slides off upwards. */
+@keyframes break-seal {
+  to {
+    opacity: 0;
+    transform: scale(1.1);
   }
-  36% {
-    z-index: 2;
+}
+@keyframes lift-flap {
+  from {
+    opacity: 1;
   }
-  37% {
-    z-index: -1;
+  40% {
+    opacity: 1;
   }
-  100% {
-    transform: rotateX(178deg) scaleY(0.72);
-    z-index: -1;
+  to {
+    opacity: 0;
+    transform: translateY(-22%);
   }
 }
 @keyframes rise {
@@ -313,14 +242,6 @@ defineProps<{
   100% {
     opacity: 1;
     transform: translateY(-56%);
-  }
-}
-@keyframes glint {
-  from {
-    transform: translateX(-90%);
-  }
-  to {
-    transform: translateX(90%);
   }
 }
 </style>

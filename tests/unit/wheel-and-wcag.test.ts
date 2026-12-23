@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { NOTE_LINE, TITLE_LINE, noteWidth, titleWidth } from '../../shared/domain/lettering'
 import {
-  computeSliceLabelLayout,
   computeTargetRotationDeg,
-  cubicBezierY,
-  fitWedgeLabel,
-  maxPhoneLabelChars,
-  measurePhoneWedgeLabel,
-  MIN_PHONE_LABEL_PX,
+  crampedLabels,
+  MIN_WHEEL_TYPE_PX,
+  PHONE_WHEEL_DIAMETER,
   resolveVisibleWheelSectors,
-  resolveWheelTextMode,
-  wrapWedgeLabel,
+  WHEEL,
+  wheelColors,
+  wheelLabelCircle,
+  wheelLabels,
+  labelTurn,
+  type WheelLabel,
   type WheelSectorInput,
 } from '../../shared/domain/wheel'
 import {
@@ -71,205 +73,137 @@ describe('Wheel geometry & probability invariants (INV-1.3, INV-2.3, AT-02)', ()
       }
     }
   })
-
-  it.each([250, 256, 280, 304])(
-    'fits service names on a %ipx wheel without touching the rim',
-    (diameter) => {
-      for (const [label, width] of [
-        ['Консультация', 86.04],
-        ['Диагностика', 78.93],
-      ] as const) {
-        expect(
-          measurePhoneWedgeLabel({ label, sliceCount: 6, pointerPosition: 'top' }).cramped
-        ).toBe(false)
-        const wedge = computeSliceLabelLayout({
-          midDeg: 30,
-          sliceCount: 6,
-          label,
-          pointerPosition: 'top',
-          baseRotationDeg: -30,
-          diameter,
-          measure: () => width / 12,
-        })
-        expect(wedge.lines).toEqual([label])
-        expect((wedge.fontSize * diameter) / 500).toBeGreaterThanOrEqual(MIN_PHONE_LABEL_PX)
-        const radius = Math.hypot(wedge.x - 250, wedge.y - 250)
-        const halfWidth = (width * wedge.fontSize) / 24
-        const halfHeight = wedge.fontSize * 0.65
-        expect(halfWidth + 4).toBeLessThan((radius - halfHeight) * Math.tan(Math.PI / 6))
-        expect(Math.hypot(halfWidth, radius + halfHeight)).toBeLessThan(214)
-      }
-    }
-  )
-
-  it('keeps six-sector top and bottom labels upright and reads dense wedges toward the center', () => {
-    const sixTopRight = computeSliceLabelLayout({
-      midDeg: 30,
-      sliceCount: 6,
-      label: '6 000 ₽',
-      sublabel: 'BELLARTI',
-      pointerPosition: 'top',
-      baseRotationDeg: -30,
-    })
-    expect(sixTopRight.mode).toBe('tangential')
-    expect(sixTopRight.textAnchor).toBe('middle')
-    expect(sixTopRight.rotationDeg).toBe(30)
-    expect(sixTopRight.sublabel).toBe('BELLARTI')
-
-    const sixBottomLeft = computeSliceLabelLayout({
-      midDeg: 210,
-      sliceCount: 6,
-      label: '3 000 ₽',
-      sublabel: 'инъекции',
-      pointerPosition: 'top',
-      baseRotationDeg: -30,
-    })
-    expect(sixBottomLeft.rotationDeg).toBe(390) // Upright after the wheel's resting rotation
-
-    const rightSide = computeSliceLabelLayout({ midDeg: 45, sliceCount: 8, label: '6 000 ₽' })
-    const leftSide = computeSliceLabelLayout({ midDeg: 225, sliceCount: 8, label: '6 000 ₽' })
-    expect(rightSide.textAnchor).toBe('end')
-    expect(leftSide.textAnchor).toBe('start')
-    expect(leftSide.rotationDeg - rightSide.rotationDeg).toBe(360)
-
-    const wrapped = wrapWedgeLabel('Биоревитализация лица', 13, 2)
-    expect(wrapped.length).toBe(2)
-    expect(wrapped.every((l) => l.length <= 13)).toBe(true)
-  })
-
-  it('evaluates cubic-bezier monotonic easing accurately for rAF tick sync', () => {
-    expect(cubicBezierY(0, 0.12, 0.85, 0.18, 1)).toBe(0)
-    expect(cubicBezierY(1, 0.12, 0.85, 0.18, 1)).toBe(1)
-    const mid = cubicBezierY(0.5, 0.12, 0.85, 0.18, 1)
-    expect(mid).toBeGreaterThan(0.75)
-    expect(mid).toBeLessThan(0.98)
-  })
 })
 
-describe('Wedge labels fit instead of breaking words', () => {
-  it('never splits a word: the font shrinks until the longest word fits', () => {
-    const fitted = fitWedgeLabel('Консультация', {
-      maxFont: 19,
-      corridor: 120,
-      minCharsPerLine: 8,
-      maxLines: 2,
-    })
-    expect(fitted.lines).toEqual(['Консультация'])
-    expect(fitted.fontSize).toBeLessThan(19)
-    expect(fitted.fontSize).toBeGreaterThanOrEqual(12)
+/** The names of real prizes, short and long, as the clinic writes them. */
+const NAMES = [
+  ['6 000 ₽', 'BELLARTI'],
+  ['−10%', 'Morpheus8'],
+  ['Консультация', 'косметолога'],
+  ['Массаж', '45 минут'],
+  ['Диагностика', ''],
+  ['Биоревитализация', 'лица'],
+  ['Скидка 15% на уход', ''],
+  ['Пилинг 2 в 1', 'в подарок'],
+  ['3 000 ₽', 'инъекции'],
+  ['Профессиональная чистка', ''],
+  ['1 500 ₽', 'уход Re’Me'],
+  ['Плазмотерапия', 'курс из трёх процедур'],
+] as const
+const named = (count: number) =>
+  NAMES.slice(0, count).map(([shortLabel, shortSublabel]) => ({ shortLabel, shortSublabel }))
+
+describe('Wheel lettering', () => {
+  const cases = ([2, 3, 4, 5, 6, 8, 10, 12] as const).flatMap((count) =>
+    (['tangential', 'radial', 'upright'] as const).map((mode) => [count, mode] as const)
+  )
+  /** The four corners of every line, in the units of the wheel, with the label turned over or not. */
+  function corners(label: WheelLabel, noteSize = label.note?.size ?? 0, over = 1) {
+    const { lines, size, note, x, y, mode, middle } = label
+    const angle = mode === 'upright' ? 0 : ((middle - (mode === 'radial' ? 90 : 0)) * Math.PI) / 180
+    const points: Array<{ line: string; x: number; y: number }> = []
+    let top =
+      -(lines.length * TITLE_LINE.height * size) / 2 -
+      ((note?.lines.length ?? 0) * NOTE_LINE.height * noteSize) / 2
+    const add = (line: string, width: number, box: typeof TITLE_LINE, scale: number) => {
+      for (const side of [-0.5, 0.5])
+        for (const edge of [box.top, box.baseline]) {
+          const [u, v] = [side * width * over, (top + edge * scale) * over]
+          points.push({
+            line,
+            x: x + u * Math.cos(angle) - v * Math.sin(angle) - WHEEL.centre,
+            y: y + u * Math.sin(angle) + v * Math.cos(angle) - WHEEL.centre,
+          })
+        }
+      top += box.height * scale
+    }
+    for (const line of lines) add(line, titleWidth(line) * size, TITLE_LINE, size)
+    for (const line of note?.lines ?? []) add(line, noteWidth(line) * noteSize, NOTE_LINE, noteSize)
+    return points
+  }
+
+  it.each(cases)('keeps every word inside its wedge, %i sectors, %s', (count, mode) => {
+    const sectors = named(count)
+    const step = 360 / count
+    for (const [i, label] of wheelLabels(sectors, mode).entries()) {
+      // Nothing is cut: without line breaks and hyphens the words are the clinic's own.
+      const letters = (text: string) => text.replace(/[\s\u2011-]/gu, '')
+      expect(letters(label.lines.join(''))).toBe(letters(sectors[i]!.shortLabel))
+
+      if (mode === 'upright') {
+        // A level label turns against the disc: its circle has to stay inside the wedge.
+        const { radius, orbit } = wheelLabelCircle(count)
+        expect(radius).toBeLessThan(orbit * Math.sin(Math.PI / count) + 0.01)
+        expect(orbit + radius).toBeLessThan(WHEEL.disc)
+        expect(orbit - radius).toBeGreaterThan(WHEEL.hub)
+        for (const { line, x, y } of corners(label))
+          expect(
+            Math.hypot(x - (label.x - WHEEL.centre), y - (label.y - WHEEL.centre)),
+            line
+          ).toBeLessThanOrEqual(radius + 0.01)
+        continue
+      }
+      for (const over of [1, -1])
+        for (const { line, x, y } of corners(label, label.noteMax || undefined, over)) {
+          const far = Math.hypot(x, y)
+          expect(far, line).toBeLessThan(WHEEL.disc)
+          expect(far, line).toBeGreaterThan(WHEEL.hub)
+          const degrees = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360
+          expect(degrees, line).toBeGreaterThan(i * step)
+          expect(degrees, line).toBeLessThan((i + 1) * step)
+        }
+    }
   })
 
-  it('keeps the largest size when the label fits, and wraps between words only', () => {
-    const short = fitWedgeLabel('6 000 ₽', {
-      maxFont: 22,
-      corridor: 200,
-      minCharsPerLine: 11,
-      maxLines: 2,
-    })
-    expect(short).toEqual({ lines: ['6 000 ₽'], fontSize: 22 })
-
-    const twoWords = fitWedgeLabel('Чистка лица', {
-      maxFont: 19,
-      corridor: 120,
-      minCharsPerLine: 6,
-      maxLines: 2,
-    })
-    expect(twoWords.lines).toEqual(['Чистка', 'лица'])
+  it('never leaves a name upside down, wherever the wheel stops', () => {
+    for (const mode of ['tangential', 'radial', 'upright'] as const)
+      for (const label of wheelLabels(named(6), mode))
+        for (let wheel = 0; wheel < 360; wheel += 7) {
+          if (mode === 'upright') {
+            expect(labelTurn(label, wheel)).toBe(0)
+            continue
+          }
+          const turn = ((labelTurn(label, wheel) + wheel) * Math.PI) / 180
+          expect(Math.cos(turn)).toBeGreaterThan(-0.02)
+        }
   })
 
-  it('cuts with an ellipsis only below the readable floor', () => {
-    const cut = fitWedgeLabel('Биоревитализацияпрофессиональная', {
-      maxFont: 17,
-      corridor: 120,
-      minCharsPerLine: 12,
-      maxLines: 1,
-    })
-    expect(cut.fontSize).toBeGreaterThanOrEqual(12)
-    expect(cut.fontSize).toBeLessThanOrEqual(13)
-    expect(cut.lines[0]!.endsWith('…')).toBe(true)
-    expect(cut.lines[0]!.includes('-')).toBe(false)
+  it('sets short names across and turns a crowded wheel along the radius', () => {
+    const modes = (count: number) => new Set(wheelLabels(named(count)).map(({ mode }) => mode))
+    expect(modes(4)).toEqual(new Set(['tangential']))
+    expect(modes(8)).toEqual(new Set(['radial']))
   })
 
-  it('shrinks a one-line label before cutting it, keeps prize values, and refits cut lines', () => {
-    const dense = (label: string) =>
-      computeSliceLabelLayout({
-        midDeg: 15,
-        sliceCount: 12,
-        label,
-        outerRadius: 215,
-        hubRadius: 47,
-      })
-    expect(dense('Пилинг в подарок').lines).toEqual(['Пилинг в подарок'])
-    expect(dense('Консультация косметолога').lines).toEqual(['Консультация…'])
-    expect(dense('Массаж лица и декольте').lines).toEqual(['Массаж лица…'])
-    // Word-boundary cutting drops hanging «на»/«в», never numeric values like «5%» or «2 в 1».
-    expect(dense('Скидка 5% на эпиляцию').lines).toEqual(['Скидка 5%…'])
-    expect(dense('Скидка 7% на всё лечение').lines).toEqual(['Скидка 7% на всё…'])
-    expect(dense('Пилинг 2 в 1 в подарок').lines).toEqual(['Пилинг 2 в 1…'])
-    // A shortened cut line refits cleanly instead of staying crushed at the 12-unit floor.
-    const discount15 = dense('Скидка 15% на уход')
-    expect(discount15.lines).toEqual(['Скидка 15%…'])
-    expect(discount15.fontSize).toBe(18.8)
+  it('lets a note grow on a small wheel, never shrink', () => {
+    for (const [count, mode] of cases)
+      for (const { note, noteMax } of wheelLabels(named(count), mode))
+        if (note) expect(noteMax).toBeGreaterThanOrEqual(note.size)
   })
 
-  it('keeps a level top line unless reading along the radius actually improves legibility', () => {
-    const short = ['6 000 ₽', '4 000 ₽', 'Массаж', '3 000 ₽', '−10%', '1 500 ₽']
-    expect(resolveWheelTextMode({ labels: short })).toBe('tangential')
-    expect(resolveWheelTextMode({ labels: short, pointerPosition: 'right' })).toBe('radial')
-    expect(resolveWheelTextMode({ labels: [...short, 'Пилинг'] })).toBe('radial')
-
-    const service = ['Биоревитализация лица', ...short.slice(1)]
-    expect(resolveWheelTextMode({ labels: service })).toBe('tangential')
-    // If neither direction fits, the mobile renderer uses a numbered key and keeps the top horizontal.
-    const consultation = ['Консультация', ...short.slice(1)]
-    expect(resolveWheelTextMode({ labels: consultation })).toBe('tangential')
-    expect(resolveWheelTextMode({ labels: ['A', 'B'], textMode: 'radial' })).toBe('tangential')
-    // The admin's explicit choice always wins.
-    expect(resolveWheelTextMode({ labels: service, textMode: 'tangential' })).toBe('tangential')
+  it('gives amounts one size and never lets a word outshout them', () => {
+    const labels = wheelLabels(named(6))
+    const [first, percent, ...words] = labels
+    expect(percent!.size).toBe(first!.size)
+    for (const word of words) expect(word.size).toBeLessThanOrEqual(first!.size)
   })
 
-  it('reports how a prize name reads on a 360px phone wheel', () => {
-    const roomy = measurePhoneWedgeLabel({
-      label: '6 000 ₽',
-      sliceCount: 6,
-      pointerPosition: 'top',
-    })
-    expect(roomy.cut).toBe(false)
-    expect(roomy.px).toBeGreaterThanOrEqual(MIN_PHONE_LABEL_PX)
+  it('names the prizes that a 360px phone can only show in tiny type', () => {
+    expect(crampedLabels(named(6))).toEqual([])
+    const dense = named(12)
+    const cramped = crampedLabels(dense).map(({ shortLabel }) => shortLabel)
+    expect(cramped).toContain('Профессиональная чистка')
+    expect(cramped).not.toContain('6 000 ₽')
+    const scale = PHONE_WHEEL_DIAMETER / WHEEL.size
+    for (const [i, { size }] of wheelLabels(dense).entries())
+      expect(size * scale < MIN_WHEEL_TYPE_PX).toBe(cramped.includes(dense[i]!.shortLabel))
+  })
 
-    const cramped = measurePhoneWedgeLabel({
-      label: 'Биоревитализация',
-      sliceCount: 12,
-      pointerPosition: 'top',
-    })
-    expect(cramped.px).toBeLessThan(MIN_PHONE_LABEL_PX)
-    expect(cramped.cramped).toBe(true)
-
-    // A short service name on the sculpted rim is sized by the wheel, not by its length.
-    const sculpted = measurePhoneWedgeLabel({
-      label: 'Массаж',
-      sliceCount: 6,
-      pointerPosition: 'right',
-    })
-    expect(sculpted.cramped).toBe(false)
-    expect(sculpted.px).toBeGreaterThanOrEqual(MIN_PHONE_LABEL_PX)
-    const denseSculpted = measurePhoneWedgeLabel({
-      label: 'M22',
-      sliceCount: 12,
-      pointerPosition: 'right',
-    })
-    expect(denseSculpted.cramped).toBe(false)
-
-    // The hint never suggests a length that would itself be cramped.
-    const limit = maxPhoneLabelChars(12, 'top')
-    const atLimit = measurePhoneWedgeLabel({
-      label: 'о'.repeat(limit),
-      sliceCount: 12,
-      pointerPosition: 'top',
-    })
-    expect(atLimit.cramped).toBe(false)
-    expect(limit).toBeGreaterThanOrEqual(8)
-    expect(maxPhoneLabelChars(12, 'right')).toBeGreaterThanOrEqual(8)
+  it('uses the deep colour once and never puts equal colours side by side', () => {
+    for (let count = 2; count <= 12; count++) {
+      const colors = wheelColors(['a', 'b', 'c', 'deep'], count)
+      expect(colors.filter((color) => color === 'deep')).toHaveLength(1)
+      expect(colors.every((color, i) => color !== colors[(i + 1) % count])).toBe(true)
+    }
   })
 })
 

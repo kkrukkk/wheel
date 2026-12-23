@@ -1,7 +1,8 @@
 import { parseBodyOrThrow } from '../../../utils/errors'
 import { getSqlite } from '../../../db/client'
 import { getAppEnv } from '../../../utils/env'
-import { leadFilters, queryLeads } from '../../../utils/leads-query'
+import { queryLeads } from '../../../utils/leads-query'
+import { leadFilters } from '../../../../shared/schemas/admin'
 import { requireStaff } from '../../../utils/staff-guard'
 
 export default defineEventHandler(async (event) => {

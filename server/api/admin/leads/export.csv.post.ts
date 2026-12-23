@@ -1,5 +1,5 @@
 import { parseBodyOrThrow } from '../../../utils/errors'
-import { leadFilters } from '../../../utils/leads-query'
+import { leadFilters } from '../../../../shared/schemas/admin'
 import { serializeFormulaSafeCsv } from '../../../../shared/domain/export-safety'
 import { formatMskDateYmd } from '../../../../shared/domain/msk'
 import { getSqlite } from '../../../db/client'
@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
   const q = await parseBodyOrThrow(event, leadFilters)
   const sqlite = getSqlite()
 
-  const { headers, rows } = exportLeads(sqlite, q)
+  const { headers, rows, filtered } = exportLeads(sqlite, q)
   const { csv, rowCount } = serializeFormulaSafeCsv(headers, rows)
 
   writeAuditLog(sqlite, {
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
     actorRole: user.role,
     entityType: 'leads',
     entityId: 'export_csv',
-    diff: { rowCount, filtered: !!q.campaignId },
+    diff: { rowCount, filtered },
   })
 
   const stamp = formatMskDateYmd(Date.now())

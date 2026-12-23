@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AlertTriangle, ChevronLeft, ChevronRight, Plus, Trash2, Upload } from '@lucide/vue'
-import { paletteColor, selectedPalette } from '~/utils/wheelPalette'
+import { paintSectors, selectedPalette } from '~/utils/wheelPalette'
 import UiDisclosureToggle from '~/components/ui/UiDisclosureToggle.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import UiInput from '~/components/ui/UiInput.vue'
@@ -16,11 +16,7 @@ import {
 } from '~~/shared/constants/presets'
 import { buildSqnsBookingUrl, isSafeHttpUrl } from '~~/shared/domain/sqns'
 import { evaluateContrast, pickAccessibleInk } from '~~/shared/domain/wcag'
-import {
-  resolveVisibleWheelSectors,
-  measurePhoneWedgeLabel,
-  maxPhoneLabelChars,
-} from '~~/shared/domain/wheel'
+import { crampedLabels, resolveVisibleWheelSectors } from '~~/shared/domain/wheel'
 import type { CampaignEditorPayload, SectorEditorInput } from '~~/shared/schemas/campaign'
 import {
   sectorKey,
@@ -94,6 +90,24 @@ function updateOptionalAmount(
 
 const stockError = computed(() => props.fieldError('sectors.stockCap', props.editingSectorIndex))
 
+const cramped = computed(
+  () =>
+    wheel.value &&
+    !!editingSector.value &&
+    crampedLabels(activeSectors.value, draft.value.appearance.textMode).includes(
+      editingSector.value
+    )
+)
+const TONE_NAMES = ['Светлый', 'Средний', 'Тёплый', 'Глубокий']
+/** The theme's own colours come first, then the neutral shades of the brand. */
+const swatches = computed(() => {
+  const own = getPresetById(draft.value.themePreset).wheel.map((hex, i) => ({
+    hex,
+    name: TONE_NAMES[i] + ' тон темы',
+  }))
+  return [...own, ...BRAND_SAFE_SWATCHES]
+})
+
 const editingContrast = computed(() => {
   if (!editingSector.value) return null
   const ink = pickAccessibleInk(editingSector.value.colorHex, '#1F1D1A', '#FAF8F4')
@@ -124,24 +138,29 @@ function chooseBenefit(type: PrizeType) {
 function featurePrize(on: boolean) {
   for (const sector of draft.value.sectors) sector.featured = on && sector === editingSector.value
 }
+/** The colours follow the number of prizes for as long as nobody has picked one by hand. */
+function repaint(change: () => void) {
+  const theme = draft.value.themePreset
+  const active = () => draft.value.sectors.filter((sector) => sector.status === 'ACTIVE')
+  const palette = selectedPalette(theme, active())
+  change()
+  if (palette) paintSectors(active(), palette.tones)
+}
 function addSector() {
   if (activeSectors.value.length >= 12) {
-    toast.warning('Максимум 12 призов', 'На телефоне лучше всего читаются 6–8 призов.')
+    toast.warning('Максимум 12 подарков', 'На телефоне лучше всего читаются 6–8 подарков.')
     return
   }
   const idx = draft.value.sectors.length
-  const theme = draft.value.themePreset
-  const colors =
-    selectedPalette(theme, activeSectors.value)?.colors ?? getPresetById(theme).wedgePalette
   const created: SectorEditorInput = {
     id: `sec-new-${crypto.randomUUID()}`,
     displayOrder: idx,
     status: 'ACTIVE',
-    shortLabel: `Приз ${idx + 1}`,
+    shortLabel: `Подарок ${idx + 1}`,
     shortSublabel: 'клиника',
     fullTitle: `Сертификат #${idx + 1} на процедуру Re’Me Clinic`,
     serviceLine: `на процедуру Re’Me Clinic (#${idx + 1})`,
-    colorHex: paletteColor(colors, activeSectors.value.length),
+    colorHex: getPresetById(draft.value.themePreset).wheel[3],
     prizeType: 'FIXED_DISCOUNT',
     prizeValue: '2000',
     minCheckRub: null,
@@ -158,35 +177,37 @@ function addSector() {
     resultDescriptionOverride: '',
     sqnsUrlOverride: '',
   }
-  draft.value.sectors.push(created)
+  repaint(() => draft.value.sectors.push(created))
   editingSectorId.value = created.id!
 }
 
 function removeOrArchiveSector(sec: SectorEditorInput) {
   const secKey = sectorKey(sec)
   if (activeSectors.value.length <= 2) {
-    toast.warning('Для акции нужно хотя бы 2 приза')
+    toast.warning('Для акции нужно хотя бы 2 подарка')
     return
   }
   if (isLastUnlimited(secKey)) {
     toast.warning(
-      'Нельзя убрать последний безлимитный приз',
-      'Отключите гарантированный подарок каждому или снимите лимит с другого приза.'
+      'Нельзя убрать последний подарок без лимита',
+      'Отключите гарантию для каждого гостя или снимите лимит с другого подарка.'
     )
     return
   }
   if ((sec.issuedCount ?? 0) > 0) {
-    sec.featured = false
-    sec.status = 'ARCHIVED'
+    repaint(() => {
+      sec.featured = false
+      sec.status = 'ARCHIVED'
+    })
     editingSectorId.value = null
-    toast.info('Приз убран в архив', 'По нему уже выданы сертификаты, история сохранена.')
+    toast.info('Подарок убран в архив', 'По нему уже выданы сертификаты, история сохранена.')
     return
   }
   const idx = draft.value.sectors.indexOf(sec)
   if (idx >= 0) {
-    draft.value.sectors.splice(idx, 1)
+    repaint(() => draft.value.sectors.splice(idx, 1))
     editingSectorId.value = null
-    toast.info('Приз удалён', 'Удаление вступит в силу после сохранения.')
+    toast.info('Подарок удалён', 'Удаление вступит в силу после сохранения.')
   }
 }
 
@@ -211,8 +232,8 @@ function setSectorLimited() {
   const key = sectorKey(editingSector.value)
   if (isLastUnlimited(key)) {
     toast.warning(
-      'Нужен хотя бы один приз без лимита',
-      'Пока подарок гарантирован каждому, хотя бы один приз остаётся без лимита.'
+      'Нужен хотя бы один подарок без лимита',
+      'Пока подарок гарантирован каждому, хотя бы один остаётся без лимита.'
     )
     return
   }
@@ -256,7 +277,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
           @click="editingSectorId = null"
         >
           <ChevronLeft class="size-4" aria-hidden="true" />
-          <span>Все призы</span>
+          <span>Все подарки</span>
         </button>
         <div class="flex items-center gap-1">
           <h2
@@ -264,12 +285,12 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
             tabindex="-1"
             class="mr-1 rounded-sm text-label font-medium text-ink tabular-nums focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
-            <span class="sr-only">Приз «{{ editingSector.shortLabel }}», </span>
+            <span class="sr-only">Подарок «{{ editingSector.shortLabel }}», </span>
             {{ editingActiveSectorIndex + 1 }} / {{ activeSectors.length }}
           </h2>
           <button
             type="button"
-            aria-label="Предыдущий приз"
+            aria-label="Предыдущий подарок"
             :class="toolButton"
             @click="stepSector(-1)"
           >
@@ -277,7 +298,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
           </button>
           <button
             type="button"
-            aria-label="Следующий приз"
+            aria-label="Следующий подарок"
             :class="toolButton"
             @click="stepSector(1)"
           >
@@ -287,7 +308,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
           <button
             type="button"
             :aria-label="
-              (editingSector.issuedCount ?? 0) > 0 ? 'Убрать приз в архив' : 'Удалить приз'
+              (editingSector.issuedCount ?? 0) > 0 ? 'Убрать подарок в архив' : 'Удалить подарок'
             "
             :class="[toolButton, 'hover:bg-status-danger-bg hover:text-status-danger']"
             @click="removeOrArchiveSector(editingSector)"
@@ -324,19 +345,8 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
           v-model="editingSector.shortLabel"
           data-field="sectors.shortLabel"
           :error="fieldError('sectors.shortLabel', editingSectorIndex)"
-          :label="wheel ? 'Надпись на колесе' : 'Короткое название приза'"
-          :hint="
-            wheel &&
-            measurePhoneWedgeLabel({
-              label: editingSector.shortLabel,
-              sliceCount: activeSectors.length,
-              pointerPosition: 'top',
-            }).cramped
-              ? 'На маленьком экране появится номер приза. Сократите надпись примерно до ' +
-                maxPhoneLabelChars(activeSectors.length, 'top') +
-                ' знаков.'
-              : undefined
-          "
+          :label="wheel ? 'Надпись на колесе' : 'Короткое название подарка'"
+          :hint="cramped ? 'На телефоне надпись выйдет слишком мелкой. Сократите её.' : undefined"
           :maxlength="20"
         >
           <template #label-right>
@@ -555,7 +565,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         </div>
         <div class="mt-2 grid grid-cols-6 gap-2" role="group" aria-labelledby="sector-colour">
           <button
-            v-for="sw in BRAND_SAFE_SWATCHES"
+            v-for="sw in swatches"
             :key="sw.hex"
             type="button"
             :title="sw.name"
@@ -612,7 +622,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         <UiDisclosureToggle
           v-model:open="sectorAdvancedOpen"
           controls="sector-advanced-panel"
-          label="Расширенные настройки приза (промокод, подпись, изображение)"
+          label="Расширенные настройки подарка (промокод, подпись, изображение)"
         />
         <div
           v-if="sectorAdvancedOpen"
@@ -624,7 +634,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
             v-model="editingSector.shortSublabel"
             data-field="sectors.shortSublabel"
             :error="fieldError('sectors.shortSublabel', editingSectorIndex)"
-            label="Вторая строка на колесе (при 2–6 призах)"
+            label="Вторая строка на колесе (при 2–6 подарках)"
             :maxlength="18"
             optional-label="необязательно"
             placeholder="BELLARTI"
@@ -674,7 +684,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
               autocomplete="off"
               :spellcheck="false"
               :maxlength="16"
-              hint="Каждый участник получит свой код с этим началом."
+              hint="Каждый гость получит свой код с этим началом."
               :error="
                 editingSector.codePrefix.replace(/\s/g, '').toUpperCase().startsWith('TEST')
                   ? 'Префикс TEST- зарезервирован для тестового режима.'
@@ -692,7 +702,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
               autocomplete="off"
               :spellcheck="false"
               placeholder="WELCOME15"
-              hint="При проверке на ресепшн понадобится уточнить телефон пациента."
+              hint="При проверке на ресепшн понадобится уточнить телефон гостя."
               @update:model-value="(v) => (editingSector!.staticCode = String(v).toUpperCase())"
             />
           </div>
@@ -784,7 +794,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         <h3 class="text-body font-semibold">Подарки акции</h3>
         <UiButton variant="secondary" @click="addSector">
           <Plus class="size-4" aria-hidden="true" />
-          <span>Добавить приз</span>
+          <span>Добавить подарок</span>
         </UiButton>
       </div>
 
@@ -793,7 +803,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         role="alert"
         class="text-label text-status-danger"
       >
-        Укажите хотя бы один приз без лимита
+        Укажите хотя бы один подарок без лимита
       </p>
       <p class="text-label text-pretty text-ink-secondary">
         Чем больше вес, тем выше шанс. Когда лимит исчерпан, шанс равен нулю.
@@ -817,7 +827,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
             >
               <span v-if="sec.featured" class="sr-only">Выделенный подарок. </span>
               <span class="min-w-0 wrap-anywhere">
-                <span class="sr-only">Настроить приз </span>
+                <span class="sr-only">Настроить подарок </span>
                 <strong class="font-semibold text-ink">{{ sec.shortLabel }}</strong>
                 <span v-if="sec.shortSublabel" class="mt-0.5 block text-label text-ink-secondary">
                   {{ sec.shortSublabel }}
@@ -832,7 +842,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
                 inputmode="numeric"
                 min="1"
                 max="9999"
-                :aria-label="`Вес приза ${sec.shortLabel}`"
+                :aria-label="`Вес подарка ${sec.shortLabel}`"
                 class="ui-field h-target w-full px-1 text-center tabular-nums dense:h-9"
                 @input="
                   updateIntField(
@@ -853,7 +863,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
             <span class="min-w-0 tabular-nums">
               <span class="sr-only">Остаток </span>
               <span
-                class="flex flex-wrap items-center gap-x-1 wrap-anywhere"
+                class="flex flex-wrap items-center gap-x-1 whitespace-nowrap"
                 :class="
                   sec.stockCap === null
                     ? 'text-ink-secondary'

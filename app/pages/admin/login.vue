@@ -45,7 +45,7 @@ function getPostLoginPath(role: 'admin_marketer' | 'reception') {
     }
     return next
   }
-  return role === 'reception' ? '/admin/redeem' : '/admin/campaigns'
+  return role === 'reception' ? '/admin/redeem' : '/admin/today'
 }
 
 // Signed-in staff skip the form. The check runs while the page renders on the server, so a

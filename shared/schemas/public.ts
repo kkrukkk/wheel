@@ -1,7 +1,7 @@
 import { botChannels, type GiftChannel, type GiftMethod } from '../domain/gift-delivery'
 import { z } from 'zod'
 import type { CampaignStatus, EntitlementEffectiveStatus } from '../constants/domain'
-import type { CampaignFormFieldView, WheelRimStyle } from '../constants/presets'
+import type { CampaignFormFieldView, HeaderStyle, WheelRimStyle } from '../constants/presets'
 
 const journeyFields = {
   journey: z.uuid().optional(),
@@ -89,6 +89,7 @@ export const publicEventRequestSchema = z.object({
     'wheel_open',
     'wheel_spin',
     'sqns_booking_click',
+    'clinic_call',
     'form_focus',
     'form_start',
     'form_error',
@@ -190,8 +191,9 @@ export interface PublicCampaignDTO {
   themePreset: string
   appearance: {
     mechanic: import('../domain/mechanic').Mechanic
+    textMode: import('../domain/wheel').WheelTextMode
+    headerStyle: HeaderStyle
     rimStyle: WheelRimStyle
-    textMode: 'auto' | 'tangential' | 'radial'
     availableBots?: (typeof botChannels)[number][]
     giftMethod: GiftMethod
     botPhoneRequired: boolean
@@ -201,9 +203,7 @@ export interface PublicCampaignDTO {
     headline: string
     ctaLabel: string
     showLogo: boolean
-    accentColor: string
     backgroundImagePath: string | null
-    backgroundOverlay: boolean
     logoImagePath: string | null
     ogImagePath: string | null
     metaTitle: string

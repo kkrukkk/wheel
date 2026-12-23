@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { sealAngles, sealRings } from '~/utils/certificateSeal'
 import { MONOGRAM_PATH } from '~~/shared/constants/reme-wordmark'
+
+const sealAngles = Array.from({ length: 32 }, (_, i) => (i * 180) / 32)
+const sealRings = [48, 52, 94, 98]
 </script>
 <template>
   <svg

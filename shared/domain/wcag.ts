@@ -80,3 +80,16 @@ export function pickAccessibleInk(
 export function hasLowAdjacentSeparation(colorA: string, colorB: string): boolean {
   return contrastRatio(colorA, colorB) < 1.5
 }
+
+/** `share` of `b` over `a`, both six-digit hex. */
+export function mixHex(a: string, b: string, share: number): string {
+  const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16)
+  return (
+    '#' +
+    [1, 3, 5]
+      .map((at) => Math.round(channel(a, at) * (1 - share) + channel(b, at) * share))
+      .map((value) => value.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  )
+}

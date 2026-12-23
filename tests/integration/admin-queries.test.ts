@@ -2,20 +2,23 @@ import { expect, it, vi } from 'vitest'
 import { executeAtomicSpin } from '../../server/utils/spin-engine'
 import { listAdminCampaigns } from '../../server/utils/campaign-list'
 import { readAnalyticsOverview } from '../../server/utils/analytics-overview'
+import { readCohorts } from '../../server/utils/cohorts'
 import {
   checkRedeemLookupRateLimit,
   REDEEM_LOOKUPS_PER_10_MIN_PER_STAFF,
   resetRateLimitersForTest,
 } from '../../server/utils/rate-limit'
 import { lookupCertificates, recordLookupAccess } from '../../server/utils/redeem-lookup'
-import { leadFilters, queryLeads } from '../../server/utils/leads-query'
+import { queryLeads } from '../../server/utils/leads-query'
+import { exportLeads } from '../../server/utils/leads-export'
 import { getErasurePreview } from '../../server/utils/erasure-preview'
 import { redeemEntitlementAtomic } from '../../server/utils/entitlement-service'
 import {
   enqueueTelegramDeliveries,
   processPendingTelegramDeliveries,
 } from '../../server/utils/telegram-outbox'
-import { updateClinicSettingsSchema } from '../../shared/schemas/admin'
+import { leadFilters, updateClinicSettingsSchema } from '../../shared/schemas/admin'
+import { DAY_MS, mskDateEndInclusiveMs, mskDateStartMs } from '../../shared/domain/msk'
 import { createTestDb, seedActiveCampaign } from './campaign-fixture'
 
 it('counts failed clinic notifications once per lead in the current selection', () => {
@@ -39,7 +42,7 @@ it('counts failed clinic notifications once per lead in the current selection', 
     h.sqlite.exec(
       "UPDATE telegram_deliveries SET status='FAILED', last_error='raw provider response'"
     )
-    const result = queryLeads(h.sqlite, { onlyTelegramFailed: true })
+    const result = queryLeads(h.sqlite, { tgFailed: '1' })
     expect(result).toMatchObject({ total: 1, failedTelegramCount: 1 })
     expect(JSON.stringify(result)).not.toContain('raw provider response')
     for (const filters of [
@@ -49,6 +52,47 @@ it('counts failed clinic notifications once per lead in the current selection', 
     ]) {
       expect(queryLeads(h.sqlite, filters).failedTelegramCount).toBe(0)
     }
+  } finally {
+    h.sqlite.close()
+  }
+})
+
+it('lists the guests still waiting for a booking and counts visits by source', () => {
+  const h = createTestDb(':memory:')
+  try {
+    seedActiveCampaign(h, { id: 'desk', slug: 'desk' })
+    const lead = h.sqlite
+      .prepare(`INSERT INTO leads(id,opaque_id,campaign_id,canonical_phone,display_name,custom_fields_json,follow_up_status,attribution_json,consent_snapshot_json,marketing_consent,created_at_ms)
+        VALUES (@id,'o-'||@id,'desk','+7900000000'||@n,'','{}',@stage,json_object('utmSource',@source),'{}',0,@now)`)
+    const gift = h.sqlite
+      .prepare(`INSERT INTO entitlements(id,lead_id,campaign_id,sector_id,idempotency_key_hash,idempotency_expires_at_ms,opaque_lookup_token,code,code_mode,status,redeemed_at_ms,expires_at_ms,terms_snapshot_json,created_at_ms)
+        VALUES ('e-'||@id,@id,'desk','desk-fall',@id,@now+10,'t-'||@id,'PROMO','STATIC',@status,CASE @status WHEN 'REDEEMED' THEN @now END,@until,'{}',@now)`)
+    const now = 1700000000000
+    const guests = [
+      ['new', 'NEW', 'ISSUED', 'vk'],
+      ['called', 'CONTACTED', 'ISSUED', 'vk'],
+      ['booked', 'BOOKED', 'ISSUED', 'vk'],
+      ['came', 'NEW', 'REDEEMED', 'vk'],
+      ['visited', 'WON', 'ISSUED', 'qr_clinic'],
+      ['cancelled', 'NEW', 'VOIDED', 'qr_clinic'],
+      ['late', 'NEW', 'ISSUED', 'qr_clinic'],
+    ] as const
+    guests.forEach(([id, stage, status, source], n) => {
+      lead.run({ id, n, stage, source, now })
+      gift.run({ id, status, now, until: id === 'late' ? now : Date.now() + 86_400_000 })
+    })
+    const open = queryLeads(h.sqlite, { followUpStatus: 'OPEN' })
+    expect(open.items.map((item) => item.opaqueId).sort()).toEqual(['o-called', 'o-new'])
+    const stats = readAnalyticsOverview(h.sqlite, {
+      campaignId: 'desk',
+      fromMs: null,
+      toMs: null,
+      nowMs: now + 1,
+    })
+    expect(stats.utmBreakdown).toMatchObject([
+      { source: 'vk', spins: 4, visits: 1, redeemed: 1 },
+      { source: 'qr_clinic', spins: 3, visits: 1, redeemed: 0 },
+    ])
   } finally {
     h.sqlite.close()
   }
@@ -86,12 +130,28 @@ it('keeps active gifts ahead of long histories and requires a phone for an exact
       ])
     }
 
+    // A cut list says so: otherwise the desk would believe the certificate does not exist.
+    expect(lookup('4567')).toMatchObject({ truncated: true, candidates: { length: 20 } })
+    expect(lookup('00324567')).not.toHaveProperty('truncated')
+
     const ambiguous = lookup(code, '4567')
     expect('ambiguousIds' in ambiguous && ambiguous.ambiguousIds).toContain('el32')
     expect(
       lookupCertificates(h.sqlite, { q: code, phone: '4567', candidateId: 'el32' }, 1700000000031)
         .matches
     ).toEqual([])
+
+    // The 20th row looks unique on screen, but has a twin in 32nd place.
+    h.sqlite.exec(`UPDATE entitlements SET terms_snapshot_json = json_object('shortLabel',
+      CASE WHEN id IN ('el13','el1') THEN 'Уход' ELSE id END)`)
+    const page = lookup('4567')
+    expect('ambiguousIds' in page && page.ambiguousIds).toEqual(['el13'])
+    const select = (candidateId: string) =>
+      lookupCertificates(h.sqlite, { q: '4567', candidateId }, 1700000000031).matches
+    expect(select('el13')).toEqual([])
+    expect(select('el1')).toEqual([])
+    expect(select('el14')).toMatchObject([{ entitlementId: 'el14' }])
+    expect(lookup(code, '00134567').matches).toMatchObject([{ entitlementId: 'el13' }])
 
     // A full card names the guest; each one opened is logged by id, a list of candidates is not.
     const actor = { id: 'u-rec', role: 'reception' }
@@ -147,10 +207,112 @@ it('refuses unknown export filters rather than widening the selection', () => {
   for (const input of [
     { status: 'INVALID' },
     { followUpStatus: 'BAD' },
+    { visited: '0' },
     { state: 'ISSUED' },
+    { dateBy: 'created' },
+    { dateBy: 'redeemed', status: 'EXPIRED' },
+    { from: '0000-01-01' },
+    { to: '2026-02-29' },
+    { from: ['2026-01-01', '2026-02-01'] },
     { from: '2026-12-02', to: '2026-12-01' },
   ]) {
     expect(leadFilters.safeParse(input).success).toBe(false)
+  }
+})
+
+it('matches operations and both exports at the exact MSK boundaries, independently of issue date', () => {
+  const h = createTestDb(':memory:')
+  const { sqlite } = h
+  try {
+    seedActiveCampaign(h, { id: 'desk', slug: 'desk' })
+    const day = '2026-12-01'
+    const start = mskDateStartMs(day)
+    const end = mskDateEndInclusiveMs(day)
+    const add = (id: string, issued: number, redeemed: number | null, expiry = end + DAY_MS) => {
+      sqlite
+        .prepare(
+          `
+        INSERT INTO leads(id,opaque_id,campaign_id,display_name,custom_fields_json,follow_up_status,attribution_json,consent_snapshot_json,marketing_consent,created_at_ms)
+        VALUES (?,?,'desk','','{}','NEW','{}','{}',0,?)
+      `
+        )
+        .run(id, id, issued - 1)
+      sqlite
+        .prepare(
+          `
+        INSERT INTO entitlements(id,lead_id,campaign_id,sector_id,idempotency_key_hash,idempotency_expires_at_ms,opaque_lookup_token,code,code_mode,status,expires_at_ms,terms_snapshot_json,created_at_ms,redeemed_at_ms)
+        VALUES (?,?,'desk','desk-fall',?,0,?,?,'STATIC',?,?,'{}',?,?)
+      `
+        )
+        .run(
+          id,
+          id,
+          id,
+          id,
+          id,
+          redeemed === null ? 'ISSUED' : 'REDEEMED',
+          expiry,
+          issued,
+          redeemed
+        )
+    }
+    add('before', start - DAY_MS, start - 1)
+    add('first', start - 1, start)
+    add('last', start - DAY_MS, end)
+    add('after', start, end + 1)
+    add('active', end, null, end)
+    const period = { campaignId: 'desk', from: day, to: day }
+    const report = readAnalyticsOverview(sqlite, {
+      campaignId: 'desk',
+      fromMs: start,
+      toMs: end,
+      nowMs: end + 1,
+    })
+    expect(report.timeline.buckets).toEqual([{ fromYmd: day, issued: 2, redeemed: 2 }])
+    expect(report.kpis.redeemed).toBe(1)
+    expect(queryLeads(sqlite, period).items.map((item) => item.opaqueId)).toEqual([
+      'active',
+      'after',
+    ])
+    expect(
+      queryLeads(sqlite, { ...period, dateBy: 'expires' }).items.map((item) => item.opaqueId)
+    ).toEqual(['active'])
+    const filters = leadFilters.parse({ ...period, dateBy: 'redeemed', pageSize: 1 })
+    const page = queryLeads(sqlite, filters)
+    expect(page.total).toBe(report.timeline.redeemedTotal)
+    expect(page.items).toMatchObject([{ opaqueId: 'last', redeemedAtMsk: '01.12.2026, 23:59 МСК' }])
+    const result = exportLeads(sqlite, filters)
+    expect(result.filtered).toBe(true)
+    expect(Array.from(result.rows, (row) => row[0])).toEqual(['last', 'first'])
+    expect(exportLeads(sqlite, { page: 1 }).filtered).toBe(false)
+    // One manual visit, one later redemption with both signals, and two earlier issues
+    // redeemed on the selected day. The comparison follows the issue window.
+    sqlite.exec("UPDATE leads SET follow_up_status='WON' WHERE id IN ('after','active')")
+    const range = { campaignId: null, fromMs: start, toMs: end, nowMs: end + 1 }
+    expect(readAnalyticsOverview(sqlite, range).campaignResults).toEqual([
+      { campaignId: 'desk', issued: 2, visits: 2, redeemed: 1 },
+    ])
+    const visits = leadFilters.parse({ ...period, visited: '1' })
+    expect(queryLeads(sqlite, visits).total).toBe(2)
+    expect(Array.from(exportLeads(sqlite, visits).rows, (row) => row[0])).toEqual([
+      'active',
+      'after',
+    ])
+    sqlite.exec("UPDATE leads SET follow_up_status='CONTACTED' WHERE follow_up_status='WON'")
+    expect(readAnalyticsOverview(sqlite, range).campaignResults[0]?.visits).toBe(1)
+    expect(queryLeads(sqlite, visits).items.map((lead) => lead.opaqueId)).toEqual(['after'])
+    expect(exportLeads(sqlite, { visited: '1' }).filtered).toBe(true)
+    const long = readAnalyticsOverview(sqlite, {
+      campaignId: null,
+      fromMs: mskDateStartMs('0100-01-01'),
+      toMs: null,
+      nowMs: end + 730 * DAY_MS,
+    })
+    expect(long.timeline).toMatchObject({ truncated: true, unit: 'week', redeemedTotal: 4 })
+    expect(long.timeline.buckets).toHaveLength(52)
+    expect(long.timeline.buckets.every((bucket) => !bucket.issued && !bucket.redeemed)).toBe(true)
+  } finally {
+    sqlite.close()
   }
 })
 
@@ -225,6 +387,7 @@ it('paginates 100 campaigns and 10,000 leads in three reads, using indexed aggre
     expect(spy).toHaveBeenCalledTimes(3)
     const pageSql = spy.mock.calls[1]![0]
     expect(list.every((c) => c.spinsCount === 100)).toBe(true)
+    expect(list.every((c) => c.hasDuplicateName)).toBe(true)
     expect(total).toBe(100)
     expect(totalPages).toBe(5)
     expect(list).toHaveLength(20)
@@ -236,8 +399,8 @@ it('paginates 100 campaigns and 10,000 leads in three reads, using indexed aggre
       )
     ).toBe(false)
     h.sqlite.prepare("UPDATE campaigns SET name='Весенняя акция' WHERE id='c98'").run()
-    expect(listAdminCampaigns(h.sqlite, { q: 'ВЕСЕННЯЯ' }).campaigns.map((c) => c.id)).toEqual([
-      'c98',
+    expect(listAdminCampaigns(h.sqlite, { q: 'ВЕСЕННЯЯ' }).campaigns).toMatchObject([
+      { id: 'c98', hasDuplicateName: false },
     ])
     expect(listAdminCampaigns(h.sqlite, { status: 'ARCHIVED' }).campaigns).toHaveLength(0)
     expect(listAdminCampaigns(h.sqlite, { q: 'test-99', page: 3 })).toMatchObject({
@@ -253,10 +416,13 @@ it('paginates 100 campaigns and 10,000 leads in three reads, using indexed aggre
     const cohortSql = queryFor('journeys j')
     const issuedSql = queryFor('entitlements e')
     expect(stats.kpis).toMatchObject({ views: 100, issued: 100, cohortIssued: 100 })
+    expect(stats.campaignResults).toEqual([])
     expect(stats.utmBreakdown).toHaveLength(2)
     expect(JSON.stringify(stats)).not.toContain('PRIVATE-')
     const all = readAnalyticsOverview(h.sqlite, { ...window, campaignId: null })
     expect(all.kpis).toMatchObject({ views: 10000, issued: 10000, cohortIssued: 10000 })
+    expect(all.campaignResults).toHaveLength(100)
+    expect(all.campaignResults.every((c) => c.issued === 100 && c.visits === 0)).toBe(true)
     expect(all.utmBreakdown).toHaveLength(2)
     spy.mockRestore()
 
@@ -310,5 +476,53 @@ it('records policy editions on the first issue and indexes outbox retention', ()
     expect(sqlite.prepare('SELECT count(*) FROM policy_editions').pluck().get()).toBeGreaterThan(0)
   } finally {
     handle.sqlite.close()
+  }
+})
+
+it('adds up the least the clinic has billed on redeemed certificates', () => {
+  const h = createTestDb(':memory:')
+  try {
+    seedActiveCampaign(h, { id: 'desk', slug: 'desk' })
+    const now = Date.UTC(2026, 11, 23, 9)
+    const issue = (id: string, status: string, terms: object) => {
+      h.sqlite
+        .prepare(
+          "INSERT INTO leads(id,opaque_id,campaign_id,attribution_json,consent_snapshot_json,marketing_consent,created_at_ms) VALUES (?,?,'desk','{}','{}',0,?)"
+        )
+        .run(id, id, now)
+      h.sqlite
+        .prepare(
+          "INSERT INTO entitlements(id,lead_id,campaign_id,sector_id,idempotency_key_hash,idempotency_expires_at_ms,opaque_lookup_token,code,code_mode,status,redeemed_at_ms,expires_at_ms,terms_snapshot_json,created_at_ms) VALUES (?,?,'desk','desk-fall',?,?,?,'PROMO','STATIC',?,?,?,?,?)"
+        )
+        .run(
+          'e-' + id,
+          id,
+          id,
+          now,
+          't-' + id,
+          status,
+          status === 'REDEEMED' ? now : null,
+          now + DAY_MS,
+          JSON.stringify(terms),
+          now
+        )
+      h.sqlite
+        .prepare(
+          "INSERT INTO journeys(id,campaign_id,mode,started_ms,issued_ms,lead_id) VALUES (?,'desk','form_first',?,?,?)"
+        )
+        .run('j-' + id, now, now, id)
+    }
+    issue('roubles', 'REDEEMED', { minCheckRub: 18_000, amountRub: 6_000 })
+    issue('percent', 'REDEEMED', { minCheckRub: 20_000, percent: 10 })
+    issue('capped', 'REDEEMED', { minCheckRub: 100_000, percent: 20, maxDiscountRub: 5_000 })
+    issue('gift', 'REDEEMED', { minCheckRub: null, giftName: 'Массаж' })
+    issue('covered', 'REDEEMED', { minCheckRub: 1_000, amountRub: 2_000 })
+    issue('no-minimum', 'REDEEMED', { minCheckRub: 0, amountRub: 1_000 })
+    issue('not-yet', 'ISSUED', { minCheckRub: 50_000, amountRub: 1_000 })
+    expect(
+      readCohorts(h.sqlite, { campaignId: null, fromMs: null, toMs: null, nowMs: now }).kpis
+    ).toMatchObject({ cohortRedeemed: 6, billed: 4, billsRub: 12_000 + 18_000 + 95_000 })
+  } finally {
+    h.sqlite.close()
   }
 })

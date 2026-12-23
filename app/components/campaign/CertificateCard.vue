@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ArrowUpRight, Check, Copy, ImageDown } from '@lucide/vue'
+import { ArrowUpRight, Check, Copy, Phone } from '@lucide/vue'
 import GiftFace from './GiftFace.vue'
+import GiftRibbon from './GiftRibbon.vue'
 import CampaignDocumentLink from './CampaignDocumentLink.vue'
 import { isSafeHttpUrl } from '~~/shared/domain/sqns'
 import { copyTextSafely } from '~/utils/clipboard'
@@ -24,8 +25,8 @@ const props = withDefaults(
     entitlementStatus?: EntitlementStatus
     cookiesBlocked?: boolean
 
-    /** Only a newly issued certificate gets an entrance. */
-    arriving?: boolean
+    /** A claim keeps the gift on screen. Recovery has no entrance. */
+    arrival?: 'draw' | 'claim'
     /** The constructor preview renders the prize one level below its own h1. */
     headingTag?: 'h1' | 'h2'
   }>(),
@@ -34,14 +35,14 @@ const props = withDefaults(
     sector: undefined,
     entitlementStatus: 'ISSUED',
     cookiesBlocked: false,
-    arriving: false,
+    arrival: undefined,
     headingTag: 'h1',
   }
 )
 
 const emit = defineEmits<{
   sqnsClick: []
-  metric: [event: 'code_copied' | 'certificate_download']
+  metric: [event: 'code_copied' | 'clinic_call']
 }>()
 
 const actionError = ref('')
@@ -51,19 +52,18 @@ const rules = computed(() =>
 const summary = computed(() =>
   props.entitlement ? props.entitlement.rulesSummaryText : props.campaign.rulesSummaryText
 )
-const feedback = ref<'copy' | 'download' | null>(null)
-const copied = computed(() => feedback.value === 'copy')
+const copied = ref(false)
 const flash = ref(0)
 let feedbackTimer: number | undefined
 onBeforeUnmount(() => window.clearTimeout(feedbackTimer))
 
-function confirmAction(action: 'copy' | 'download') {
+function confirmCopy() {
   actionError.value = ''
-  feedback.value = action
+  copied.value = true
   flash.value++
   window.clearTimeout(feedbackTimer)
   feedbackTimer = window.setTimeout(() => {
-    feedback.value = null
+    copied.value = false
   }, 2200)
 }
 
@@ -151,167 +151,107 @@ const statusBanner = computed(() => {
 const codeLabel = computed(() => {
   if (!isActiveVoucher.value) return 'Недействующий промокод'
   if (copied.value) return 'Промокод скопирован'
-  if (feedback.value === 'download') return 'Загрузка сертификата началась'
   return isStaticCode.value ? 'Промокод акции' : 'Персональный промокод'
 })
-
-const artwork = computed(() => {
-  if (props.entitlement) return props.entitlement
-  const sector = props.sector
-  if (!sector) return null
-  return {
-    code: props.code,
-    resultHeadline: effectiveHeadline.value,
-    eligibleServices: sector.eligibleServices,
-    codeMode: sector.codeMode ?? ('AUTO_GENERATED' as const),
-    shortLabel: sector.shortLabel,
-    benefitLabel: sector.benefitLabel,
-    fullTitle: sector.fullTitle ?? '',
-    serviceLine: sector.serviceLine,
-    minCheckRub: sector.minCheckRub ?? null,
-    maxDiscountRub: sector.maxDiscountRub,
-    expiresAtMskLabel: effectiveExpiresDisplay.value,
-  }
-})
-const saveLabel = computed(() =>
-  props.entitlement ? 'Сохранить сертификат как картинку' : 'Скачать образец сертификата'
-)
-const savingImage = ref(false)
-async function saveImage() {
-  const voucher = artwork.value
-  const sample = !props.entitlement
-  if (!voucher || !isActiveVoucher.value || savingImage.value) return
-  savingImage.value = true
-  try {
-    const { certificateImage } = await import('~/utils/certificateImage')
-    const blob = await certificateImage(voucher, props.campaign.presetId, phone.display, sample)
-    if (artwork.value !== voucher || !isActiveVoucher.value) return
-    const download = document.createElement('a')
-    download.href = URL.createObjectURL(blob)
-    download.download = sample ? 'ReMe-sample.png' : 'ReMe-certificate.png'
-    // Let WebKit finish reading the blob before releasing it.
-    window.setTimeout(() => URL.revokeObjectURL(download.href), 30_000)
-    download.click()
-    confirmAction('download')
-    if (!sample) emit('metric', 'certificate_download')
-  } catch {
-    feedback.value = null
-    actionError.value =
-      'Не удалось сохранить картинку. Сделайте снимок экрана или скопируйте промокод.'
-  } finally {
-    savingImage.value = false
-  }
-}
 
 async function handleCopy() {
   const ok = await copyTextSafely(props.code)
   if (!ok) {
-    feedback.value = null
+    copied.value = false
     actionError.value = 'Не удалось скопировать промокод. Выделите его и скопируйте вручную.'
     return
   }
   if (props.entitlement) emit('metric', 'code_copied')
-  confirmAction('copy')
+  confirmCopy()
 }
 </script>
 
 <template>
   <div class="ticket-layout">
     <div v-if="statusBanner" role="status" class="certificate-status">
-      <p class="font-semibold">{{ typo(statusBanner.title) }}</p>
-      <p class="mt-1">{{ typo(statusBanner.detail) }}</p>
+      <p class="text-section font-semibold">{{ typo(statusBanner.title) }}</p>
+      <p>{{ typo(statusBanner.detail) }}</p>
     </div>
 
     <article
       v-if="prize"
       class="campaign-ticket"
-      :class="{ 'certificate-arrive': arriving, 'certificate-inactive': !isActiveVoucher }"
+      :data-arrival="arrival"
+      :class="{
+        'ticket-tied': isActiveVoucher,
+        'certificate-inactive': !isActiveVoucher,
+      }"
     >
       <GiftFace
-        class="certificate-face relative isolate overflow-hidden"
         certificate
         :heading-tag="headingTag"
         :prize="prize"
         :title="effectiveHeadline"
-        :inactive="!isActiveVoucher"
         :image="effectiveResultImage"
         :expires="expiryLabel"
       />
-      <div class="ticket-actions">
-        <div v-if="effectiveStatus !== 'VOIDED'">
-          <p class="mb-1.5 text-data font-semibold text-[var(--cmp-cta-bg)]" aria-live="polite">
-            {{ codeLabel }}
-          </p>
-          <div
-            class="certificate-code relative isolate flex items-center justify-between gap-1 overflow-hidden rounded-card ps-3.5"
-          >
-            <span
-              v-if="flash && isActiveVoucher"
-              :key="flash"
-              aria-hidden="true"
-              class="certificate-code-flash pointer-events-none absolute inset-0 -z-10"
-            />
-            <span
-              class="min-w-0 font-mono wrap-anywhere select-all tabular-nums"
-              :class="{ 'font-semibold': isActiveVoucher }"
-              >{{ code }}</span
+      <GiftRibbon v-if="isActiveVoucher" />
+      <div class="ticket-actions campaign-deep">
+        <div v-if="effectiveStatus !== 'VOIDED'" class="certificate-code">
+          <p class="gift-kicker" aria-live="polite">{{ codeLabel }}</p>
+          <div class="certificate-field">
+            <span class="certificate-value" :style="{ '--chars': code.length }">
+              <span :key="flash" :class="{ 'certificate-copied': flash }">{{ code }}</span>
+            </span>
+            <button
+              v-if="isActiveVoucher"
+              type="button"
+              class="no-print"
+              title="Копировать промокод"
+              :aria-label="copied ? 'Готово' : 'Копировать'"
+              @click="handleCopy"
             >
-            <div v-if="isActiveVoucher" class="no-print flex shrink-0 items-center">
-              <button
-                type="button"
-                title="Копировать промокод"
-                :aria-label="copied ? 'Готово' : 'Копировать'"
-                @click.stop="handleCopy"
-              >
-                <Check v-if="copied" class="animate-reme-mark" aria-hidden="true" />
-                <Copy v-else aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                :disabled="!artwork"
-                :aria-busy="savingImage || undefined"
-                :aria-label="saveLabel"
-                :title="saveLabel"
-                @click.stop="saveImage"
-              >
-                <Check
-                  v-if="feedback === 'download'"
-                  class="animate-reme-mark"
-                  aria-hidden="true"
-                />
-                <ImageDown v-else aria-hidden="true" />
-              </button>
-            </div>
+              <Check v-if="copied" class="animate-reme-mark" aria-hidden="true" />
+              <Copy v-else aria-hidden="true" />
+            </button>
           </div>
-          <p v-if="actionError && isActiveVoucher" role="alert" class="mt-2 text-label">
+          <p v-if="actionError && isActiveVoucher" role="alert" class="campaign-error">
             {{ actionError }}
           </p>
-          <p v-if="isActiveVoucher && effectiveDescription" class="mt-3 text-data">
+          <p v-if="isActiveVoucher && effectiveDescription" class="mt-3 text-data text-pretty">
             {{ typo(effectiveDescription) }}
           </p>
         </div>
-        <a
-          :data-booking="isActiveVoucher ? '' : undefined"
-          :href="isActiveVoucher ? effectiveSqnsUrl : contacts.sqnsBookingUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="campaign-cta no-print w-full"
-          :class="{ 'mt-5': effectiveStatus !== 'VOIDED' }"
-          @click.stop="isActiveVoucher && emit('sqnsClick')"
-        >
-          <span class="min-w-0 text-center text-balance wrap-anywhere">{{
-            isActiveVoucher
-              ? typo(
-                  (entitlement ? entitlement.bookingLabel : sector?.bookingLabel) || 'Записаться'
-                )
-              : 'Записаться в клинику'
-          }}</span>
-          <ArrowUpRight class="size-4 shrink-0" aria-hidden="true" />
-        </a>
+        <div class="certificate-actions no-print">
+          <a
+            :data-booking="isActiveVoucher ? '' : undefined"
+            :href="isActiveVoucher ? effectiveSqnsUrl : contacts.sqnsBookingUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="campaign-cta"
+            @click="isActiveVoucher && emit('sqnsClick')"
+          >
+            {{
+              isActiveVoucher
+                ? typo(
+                    (entitlement ? entitlement.bookingLabel : sector?.bookingLabel) || 'Записаться'
+                  )
+                : 'Записаться в клинику'
+            }}
+            <ArrowUpRight class="size-4 shrink-0" aria-hidden="true" />
+          </a>
+          <a
+            :href="phone.href"
+            class="campaign-cta campaign-quiet certificate-call"
+            title="Позвонить в клинику"
+            aria-label="Позвонить в клинику"
+            @click="entitlement && isActiveVoucher && emit('metric', 'clinic_call')"
+          >
+            <Phone class="size-5" aria-hidden="true" />
+          </a>
+        </div>
+        <p v-if="isActiveVoucher" class="hidden text-label print:block">
+          Re’Me Clinic · {{ phone.display }}
+        </p>
         <button
           v-if="entitlement?.remindersEnabled && withdrawal !== 'done'"
           type="button"
-          class="no-print min-h-11 text-label underline underline-offset-4"
+          class="no-print campaign-text-link w-full text-label"
           :disabled="withdrawal === 'pending'"
           @click="withdrawReminder"
         >
@@ -322,34 +262,22 @@ async function handleCopy() {
           ref="withdrawalStatus"
           tabindex="-1"
           role="status"
-          class="text-label"
+          class="mt-2 text-label"
         >
           Напоминание отменено
         </p>
-        <p v-else-if="withdrawal === 'error'" role="alert" class="text-label">
+        <p v-else-if="withdrawal === 'error'" role="alert" class="campaign-error">
           Не удалось отменить напоминание. Попробуйте ещё раз.
         </p>
 
         <p v-if="cookiesBlocked && isActiveVoucher" class="no-print mt-3 text-label">
-          Сохраните сертификат. Без cookie он доступен только до закрытия или обновления страницы.
+          Скопируйте промокод. Без cookie он виден только до закрытия или обновления страницы.
         </p>
-        <div
-          class="mt-2 -mb-3 flex flex-wrap items-center justify-between gap-x-2 text-label font-medium"
-        >
-          <span>Re’Me Clinic</span>
-          <a
-            :href="phone.href"
-            class="campaign-text-link px-0 text-label whitespace-nowrap tabular-nums no-underline hover:underline"
-            @click.stop
-          >
-            {{ phone.display }}
-          </a>
-        </div>
       </div>
     </article>
     <div
       v-if="effectiveStatus !== 'VOIDED' && (summary || rules)"
-      class="certificate-terms mt-3 text-center text-label text-balance"
+      class="campaign-footer certificate-terms"
     >
       <p v-if="summary">{{ typo(summary) }}</p>
       <CampaignDocumentLink
@@ -358,7 +286,7 @@ async function handleCopy() {
         :campaign="campaign"
         :certificate="!!entitlement"
         :href="rules"
-        class="campaign-text-link underline underline-offset-4"
+        class="campaign-text-link text-label"
         >Правила акции</CampaignDocumentLink
       >
     </div>
@@ -366,200 +294,112 @@ async function handleCopy() {
 </template>
 
 <style scoped>
-.certificate-status {
-  margin-bottom: 0.625rem;
-  padding: 1.1875rem 1.25rem;
-  border-radius: var(--radius-card-token);
-  background: var(--cmp-cert-status-bg);
-  color: var(--cmp-cert-face-ink);
-  font-size: var(--text-data);
-  line-height: 1.4;
-}
-.certificate-status > :first-child {
-  font-size: var(--text-section);
-}
-.certificate-inactive .certificate-code {
-  background: var(--cmp-cert-inactive-bg);
-  color: var(--cmp-cert-face-accent);
-}
-.certificate-inactive .ticket-actions {
-  --cmp-cta-bg: var(--cmp-cert-face-bg);
-  --cmp-cta-bg-hover: var(--cmp-cert-status-bg);
-  --cmp-cta-ink: var(--cmp-cert-face-ink);
-}
-@container campaign-page (width < 24rem) {
-  .certificate-status {
-    padding: 0.6875rem 1rem;
-  }
-  .certificate-status > :first-child {
-    font-size: var(--text-body);
-  }
-  .certificate-inactive .campaign-cta:not(:first-child) {
-    margin-top: 0.75rem;
-  }
+.certificate-terms {
+  margin-top: auto;
 }
 @container campaign-page (min-width: 56rem) {
-  .certificate-status {
-    margin-bottom: 0;
-    padding: 1.375rem clamp(1.875rem, 2.8cqw, 2.5rem);
-    border-radius: var(--radius-card-token) var(--radius-card-token) 0 0;
-  }
-  .certificate-inactive {
-    box-shadow: none;
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
-  }
-  .certificate-inactive .ticket-actions {
-    border-top-right-radius: 0;
+  .certificate-terms {
+    max-width: var(--ticket);
+    margin-top: 1rem;
+    padding: 0.75rem;
+    border-radius: var(--cmp-radius);
   }
 }
-.certificate-terms {
-  margin-inline: auto;
-  width: fit-content;
-  max-width: 42rem;
-  padding-inline: 1rem;
-  border-radius: var(--radius-card-token);
-  background: color-mix(in srgb, var(--cmp-canvas) 94%, transparent);
-}
-.certificate-terms:has(p) {
-  padding-block: 0.75rem;
-}
-/* As tall as the action under it (.campaign-cta): the 44px buttons sit in an even inset. */
-.certificate-code {
-  min-height: 3rem;
-  padding-block: 0.125rem;
-  padding-inline-end: 0.125rem;
-  background: var(--cmp-cert-face-bg);
-  color: var(--cmp-cert-face-ink);
-  font-size: var(--text-data);
-  --surface-focus: var(--cmp-cert-face-ink);
-}
-@container campaign-page (min-width: 68rem) {
-  .certificate-code {
-    min-height: 3.25rem;
-    padding-block: 0.25rem;
-    padding-inline-end: 0.25rem;
-  }
-}
-.certificate-code button {
+.certificate-actions {
   display: grid;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr) clamp(44px, 23%, var(--cmp-control-height));
+  gap: min(0.625rem, 4%);
+}
+/* «Записаться в клинику» keeps to one line beside the phone on a 360px screen. */
+.certificate-actions .campaign-cta {
+  gap: 0.375rem;
+  padding-inline: 0.5rem;
+}
+/* At larger text sizes give the word the space usually occupied by the arrow. */
+@container (width < 16rem) {
+  .certificate-actions .campaign-cta {
+    padding-inline: 0.25rem;
+    font-size: min(1.0625rem, 10cqi);
+  }
+  .certificate-actions [data-booking] svg {
+    display: none;
+  }
+}
+.certificate-call {
+  border-color: color-mix(in srgb, currentColor 60%, transparent);
+}
+.certificate-code {
+  container-type: inline-size;
+  margin-bottom: 1rem;
+}
+/* The code and what can be done with it are one white field, as tall as the button under it. */
+.certificate-field {
+  --action-size: clamp(44px, 16cqi, 2.875rem);
+  --code-inset: min(1rem, 5cqi);
+  display: flex;
+  align-items: center;
+  min-height: var(--cmp-control-height);
+  margin-top: 0.5rem;
+  padding-inline: var(--code-inset) 0.25rem;
+  color: var(--cmp-paper-ink);
+  background: var(--cmp-paper);
+  border-radius: var(--cmp-radius);
+  --surface-focus: var(--cmp-paper-ink);
+}
+/* The code never wraps: a plain monospaced letter is 0.6 of its size wide. */
+.certificate-value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-family-mono);
+  font-size: min(
+    1.25rem,
+    calc((100cqi - var(--action-size) - var(--code-inset) - 0.5rem) / (var(--chars) * 0.605))
+  );
+  font-weight: 600;
+  white-space: nowrap;
+  user-select: all;
+}
+.certificate-field button {
+  display: grid;
+  flex: none;
   place-items: center;
-  /* Keep adjacent actions at least 24 CSS pixels apart after preview scaling and rounding. */
-  width: max(2.75rem, var(--preview-min-target, 0px));
-  height: max(2.75rem, var(--preview-min-target, 0px));
-  border-radius: var(--radius-control-token);
+  width: var(--action-size);
+  height: var(--action-size);
+  border-radius: 0.5rem;
   outline-offset: -3px;
+  transition: background-color var(--duration-fast) var(--ease-out-standard);
+}
+.certificate-field button svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 @media (hover: hover) and (pointer: fine) {
-  .certificate-code button:hover {
-    background: rgb(32 32 24 / 7%);
+  .certificate-field button:hover {
+    background: color-mix(in srgb, var(--cmp-paper-ink) 8%, transparent);
   }
 }
-.certificate-code svg {
-  width: 1.125rem;
-  height: 1.125rem;
+.certificate-inactive .certificate-value,
+.certificate-inactive :deep(.gift-amount) {
+  text-decoration: line-through;
+  text-decoration-thickness: 0.04em;
 }
-@keyframes certificate-draw {
+.certificate-inactive :deep(.gift-face) {
+  background: color-mix(in srgb, var(--cmp-paper-ink) 12%, var(--cmp-paper));
+}
+
+@keyframes certificate-copied {
   from {
-    opacity: 0;
-    transform: translateY(0.75rem);
+    background: color-mix(in srgb, var(--cmp-bow) 45%, transparent);
   }
 }
-
-.certificate-arrive {
-  animation: certificate-draw var(--duration-emphasis) var(--ease-out-standard) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .certificate-arrive {
-    animation: reme-fade-in var(--duration-base) linear both;
-  }
-}
-
-/* As the certificate settles, one band of foil light crosses its face. */
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes certificate-foil {
-    from {
-      transform: translateX(-120%) skewX(-16deg);
-    }
-    to {
-      transform: translateX(320%) skewX(-16deg);
-    }
-  }
-
-  .certificate-arrive .certificate-face::after {
-    position: absolute;
-    content: '';
-    inset-block: 0;
-    left: 0;
-    z-index: -1;
-    width: 40%;
-    background: linear-gradient(
-      100deg,
-      transparent 15%,
-      color-mix(in srgb, var(--reme-champagne) 30%, transparent) 50%,
-      transparent 85%
-    );
-    pointer-events: none;
-    animation: certificate-foil var(--duration-glint) var(--ease-out-standard) var(--duration-base)
-      both;
-  }
-}
-
-@keyframes certificate-code-flash {
-  0% {
-    opacity: 0;
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.certificate-code-flash {
-  background: color-mix(in srgb, var(--cmp-accent) 18%, transparent);
-  animation: certificate-code-flash var(--duration-emphasis) var(--ease-out-standard) both;
+.certificate-copied {
+  animation: certificate-copied var(--duration-emphasis) var(--ease-out-standard);
 }
 
 @media print {
-  .campaign-ticket {
-    display: block;
-    overflow: visible;
-    box-shadow: none;
-    border: 1px solid currentColor;
-    break-inside: avoid;
-  }
-  .ticket-layout {
-    width: min(100%, 190mm);
-    padding: 8mm;
-  }
-  .ticket-actions {
-    --cmp-ink: var(--reme-ink-900);
-    border-top: 1px dashed currentColor;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .ticket-actions,
-  .certificate-code,
-  .certificate-status,
-  .certificate-terms,
-  .certificate-face {
-    background: transparent;
+  .certificate-status {
     color: var(--reme-ink-900);
-    min-height: 0;
-  }
-  .ticket-actions [aria-live] {
-    color: inherit;
-  }
-  .ticket-actions > :last-child {
-    margin-bottom: 0;
-  }
-  .certificate-code {
-    padding: 0;
-    min-height: 0;
-    font-size: var(--text-section);
   }
 }
 </style>

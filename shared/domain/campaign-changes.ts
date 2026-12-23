@@ -1,5 +1,7 @@
 import { giftLabels, type GiftMethod } from './gift-delivery'
+import { headerStyleLabels, type HeaderStyle } from '../constants/presets'
 import { formatMskDateYmdToRu } from './msk'
+import { wheelTextModeLabels, type WheelTextMode } from './wheel'
 import type { CampaignEditorPayload, SectorEditorInput } from '../schemas/campaign'
 
 // Server-managed fields have no bearing on the offer a marketer is reviewing.
@@ -53,11 +55,13 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
       headline,
       ctaLabel,
       textMode,
+      headerStyle,
       showLogo,
       rimStyle,
       backgroundImagePath,
-      backgroundOverlay,
-      accentColor,
+      // Saved by earlier versions, drawn by none.
+      backgroundOverlay: _backgroundOverlay,
+      accentColor: _accentColor,
       ...branding
     },
     themePreset,
@@ -79,15 +83,14 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
     headline,
     ctaLabel,
     textMode,
+    headerStyle,
     showLogo,
-    backgroundOverlay,
     branding,
     artwork: {
       mechanic,
       themePreset,
       rimStyle,
       backgroundImagePath,
-      accentColor,
       colors: sectors.map((sector) => sector.colorHex),
     },
     form,
@@ -119,11 +122,11 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
     })
   }
   compare('Текст кнопки', a.ctaLabel, b.ctaLabel)
+  compare('Заливка шапки', a.headerStyle, b.headerStyle, (v) => headerStyleLabels[v as HeaderStyle])
   compare('Подписи на колесе', a.textMode, b.textMode, (v) =>
-    v === 'radial' ? 'по радиусу' : v === 'tangential' ? 'по дуге' : 'авто'
+    wheelTextModeLabels[v as WheelTextMode].toLowerCase()
   )
   compare('Показывать логотип', a.showLogo, b.showLogo)
-  compare('Приглушить фон', a.backgroundOverlay, b.backgroundOverlay)
   compare('Обложка ссылки и логотип', a.branding, b.branding)
   compare('Контактные данные', a.form, b.form)
   compare('Организатор, условия и документы', a.legal, b.legal)

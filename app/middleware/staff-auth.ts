@@ -23,7 +23,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Default home redirect
   if (to.path === '/admin' || to.path === '/admin/') {
-    return navigateTo(session.user.role === 'reception' ? '/admin/redeem' : '/admin/campaigns')
+    return navigateTo(session.user.role === 'reception' ? '/admin/redeem' : '/admin/today')
   }
 
   // Reception RBAC guard — strictly scoped to /admin/redeem

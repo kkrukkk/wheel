@@ -1,8 +1,8 @@
 /*
- * Consolidated self-hosted Cyrillic + Latin typography for Re'Me Clinic Wheel of Fortune.
- * Zero external font CDN calls (152-FZ / privacy-by-design).
+ * Self-hosted Cyrillic and Latin type. Nothing is requested from a font CDN (152-FZ).
+ * Geologica sets titles, amounts and prize names; Golos Text sets everything else.
  */
-@import '@fontsource-variable/geologica';
+@import '@fontsource-variable/geologica/wght.css';
 @import '@fontsource-variable/golos-text';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '@fontsource/ibm-plex-mono/500.css';
@@ -24,7 +24,6 @@
   descent-override: 20.7%;
   line-gap-override: 0%;
 }
-
 @font-face {
   font-family: 'Geologica Fallback';
   src: local('Arial'), local('ArialMT');

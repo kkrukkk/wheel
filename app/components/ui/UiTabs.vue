@@ -81,12 +81,17 @@ function revealActive(smooth: boolean) {
 
 let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
-  if (!props.wrap) revealActive(false)
-  measure()
-  if (list.value && 'ResizeObserver' in window) {
-    resizeObserver = new ResizeObserver(() => measure())
-    resizeObserver.observe(list.value)
-  }
+  if (!list.value || typeof ResizeObserver === 'undefined') return
+  // The first resize notification runs after layout, even for a strip shown later.
+  // Measuring synchronously here would lay out the whole page while it is mounting.
+  let initial = true
+  resizeObserver = new ResizeObserver(([entry]) => {
+    if (props.wrap || !entry?.contentRect.width) return
+    if (initial) revealActive(false)
+    initial = false
+    measure()
+  })
+  resizeObserver.observe(list.value)
 })
 onBeforeUnmount(() => resizeObserver?.disconnect())
 

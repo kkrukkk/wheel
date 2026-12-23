@@ -481,13 +481,13 @@ describe('guest bot issuance', () => {
     // The latest channel owns this reservation.
     expect(report().giftChannels).toEqual([
       { channel: 'phone', issued: 0, redeemed: 0, abandoned: null },
-      { channel: 'telegram', issued: 0, redeemed: 0, abandoned: 1 },
       { channel: 'max', issued: 0, redeemed: 0, abandoned: 0 },
+      { channel: 'telegram', issued: 0, redeemed: 0, abandoned: 1 },
     ])
     const start = new URL(url).searchParams.get('start')!
     expect(confirm(tg, start)).toBeNull()
     const after = report()
-    expect(after.giftChannels[1]).toEqual({
+    expect(after.giftChannels.find((c) => c.channel === 'telegram')).toEqual({
       channel: 'telegram',
       issued: 1,
       redeemed: 0,

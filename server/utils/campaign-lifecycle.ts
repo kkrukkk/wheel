@@ -69,7 +69,7 @@ export function changeCampaignState(
           afterRestore = pausedByRestore(sqlite, id)
           if (afterRestore && !options.confirmAfterRestore)
             return conflict(
-              'Акция остановлена после восстановления из резервной копии. Сверьте остатки призов и выданные сертификаты с актуальной базой.',
+              'Акция остановлена после восстановления из резервной копии. Сверьте остатки подарков и выданные сертификаты с актуальной базой.',
               'RESTORE_REVIEW_REQUIRED'
             )
           const validation = validateCampaignAgainstDb(sqlite, id, current.live)

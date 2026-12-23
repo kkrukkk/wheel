@@ -147,8 +147,8 @@ test('SSR keeps one first screen, readable terms and a single attributed journey
     await expect(actions.locator('.campaign-optional')).toHaveCount(2)
     await input.focus()
     const gaps = fields.slice(1).map((rect, index) => Math.round(rect.top - fields[index]!.bottom))
-    // The consent control includes its own spacing around the visible square.
-    expect(gaps).toEqual([8, 8, 0, 8])
+    // The 48px consent target carries most of its spacing around the visible square.
+    expect(gaps).toEqual([8, 8, 2, 2])
     expect(fields[3]!.height).toBeGreaterThanOrEqual(44)
     await input.blur()
     await expect(input).toHaveAttribute('aria-invalid', 'true')
@@ -184,7 +184,7 @@ test('SSR keeps one first screen, readable terms and a single attributed journey
       document.execCommand = (command) =>
         command === 'copy' && !!document.querySelector('textarea:focus')
     })
-    await page.getByTitle('Копировать промокод').click()
+    await page.getByRole('button', { name: 'Копировать', exact: true }).click()
     await expect(page.getByText('Промокод скопирован')).toBeAttached()
     const overview = '/api/admin/analytics/overview?period=all&campaignId=' + campaign.id
     await expect

@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Search, ShieldAlert, Trash2 } from '@lucide/vue'
+import { Search, Trash2 } from '@lucide/vue'
+import EraseDataDialog from '~/components/admin/EraseDataDialog.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
-import UiDialog from '~/components/ui/UiDialog.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
 import { extractApiErrorMessage } from '~/composables/useStaffAuth'
 import { useToast } from '~/composables/useToast'
 import { formatEntitlementStatusRu } from '~~/shared/domain/entitlement-state'
 import { normalizePhoneToE164 } from '~~/shared/domain/phone'
+import { pluralRu } from '~~/shared/domain/typography'
 interface DsarPreviewDTO {
   previewRevision: string
   canonicalPhone: string
@@ -164,12 +165,10 @@ async function confirmDsarErase() {
     </div>
 
     <div class="ui-panel">
-      <h2 class="text-body font-semibold text-ink">Удаление данных пациента по запросу</h2>
-      <p
-        class="mt-4 rounded-control border border-status-danger-border bg-status-danger-bg p-3 text-data text-status-danger"
-      >
-        При удалении действующие сертификаты пациента будут аннулированы. Отменить это действие
-        нельзя.
+      <h2 class="text-body font-semibold text-ink">Удаление данных гостя по запросу</h2>
+      <p class="mt-1 text-label text-pretty text-ink-secondary">
+        Проверьте все заявки по&nbsp;номеру. При удалении данных действующие сертификаты будут
+        аннулированы.
       </p>
 
       <form class="mt-4 grid justify-items-start gap-3" @submit.prevent="previewDsarPhone">
@@ -180,7 +179,7 @@ async function confirmDsarErase() {
             :maxlength="32"
             autocomplete="off"
             placeholder="+7 (900) 000-00-00"
-            label="Телефон пациента для поиска записей"
+            label="Телефон гостя для поиска записей"
           />
         </div>
         <UiButton type="submit" :loading="dsarLoading" :disabled="!dsarPhone.trim()"
@@ -231,34 +230,19 @@ async function confirmDsarErase() {
     </div>
   </section>
 
-  <!-- Phone Erase Confirmation -->
-  <UiDialog
+  <EraseDataDialog
+    v-if="dsarPreview"
     v-model:open="dsarConfirmOpen"
-    :dismissible="!dsarErasing"
-    title="Удалить данные пациента?"
-    description="Действующие сертификаты по этому номеру будут аннулированы, а имя, телефон и тексты уведомлений удалены без возможности восстановления."
-    size="sm"
+    title="Удалить данные гостя?"
+    :busy="dsarErasing"
+    :active-certificates="dsarPreview.activeEntitlementCount"
+    @confirm="confirmDsarErase"
   >
-    <div
-      v-if="dsarPreview"
-      class="rounded-control border border-status-danger-border bg-status-danger-bg p-3 text-caption text-status-danger"
-    >
-      <div class="flex items-start gap-2">
-        <ShieldAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
-        <span>
-          Телефон <strong>{{ dsarPreview.phoneFormatted }}</strong> · заявок:
-          {{ dsarPreview.matches.length }} · действующих сертификатов к аннулированию:
-          {{ dsarPreview.activeEntitlementCount }}.
-        </span>
-      </div>
-    </div>
-    <template #footer>
-      <UiButton variant="secondary" :disabled="dsarErasing" @click="dsarConfirmOpen = false"
-        >Отмена</UiButton
-      >
-      <UiButton variant="danger" :loading="dsarErasing" @click="confirmDsarErase">
-        Удалить безвозвратно
-      </UiButton>
-    </template>
-  </UiDialog>
+    <span class="font-medium text-ink">{{ dsarPreview.phoneFormatted }}</span>
+    <span>
+      {{ dsarPreview.matches.length }}&nbsp;{{
+        pluralRu(dsarPreview.matches.length, 'заявка', 'заявки', 'заявок')
+      }}
+    </span>
+  </EraseDataDialog>
 </template>

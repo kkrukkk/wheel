@@ -13,16 +13,13 @@ const props = withDefaults(
   }
 )
 
-/**
- * Generates a real, 100% ISO/IEC 18004 scannable QR code SVG path synchronously
- * (works identically in SSR and browser — scannable by phones & USB 2D reception scanners).
- */
+/** One SVG path, the same on the server and in the browser, with the quiet zone of four modules. */
 const qrGeometry = computed(() => {
   const payload = props.seed?.trim() || 'https://wheel.reme-clinic.ru'
   const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' })
   const size = qr.modules.size
   const data = qr.modules.data
-  const margin = 2
+  const margin = 4
   const viewSize = size + margin * 2
 
   const parts: string[] = []

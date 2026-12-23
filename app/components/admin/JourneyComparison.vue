@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ChevronDown } from '@lucide/vue'
+import JourneySteps from './JourneySteps.vue'
 import {
-  clinicSteps,
+  billsTotal,
+  certificateSteps,
+  headlineSteps,
   participationSteps,
   modeName,
   modeMeasures,
@@ -10,82 +12,92 @@ import {
 import type { AnalyticsResponse, JourneyCohort } from '~~/shared/domain/analytics'
 import { formatRuNumber } from '~~/shared/constants/presets'
 const props = defineProps<{ stats: AnalyticsResponse['kpis']; cohorts: JourneyCohort[] }>()
+/** With one scenario every number is already in the funnel; the second card only compares two. */
+const compares = computed(() => props.cohorts.length > 1)
 /** Second attempts are off in most campaigns; a row of zeros would only be noise. */
 const hasRespins = computed(() => props.cohorts.some((c) => c.respins > 0))
 const measures = computed(() =>
   modeMeasures.filter((m) => m.count !== 'respins' || hasRespins.value)
 )
 
-const details = {
-  focused: 'Перешли к форме',
-  inputs: 'Начали ввод',
-  errors: 'Ошибка формы',
-  spins: 'Участвовали',
-  respins: 'Вторая попытка',
-  rejected: 'Получили отказ',
-  landed: 'Увидели подарок',
-  shown: 'Увидели сертификат',
-  copied: 'Скопировали код',
-  downloaded: 'Запустили скачивание',
-  clicks: 'Перешли к записи',
-  contacted: 'Удалось связаться',
-  withdrawn: 'Отозвали согласие',
-  bookings: 'Записались',
-  visits: 'Пришли',
-  redeemed: 'Погасили',
-  unresolved: 'Исход неизвестен',
-} satisfies Partial<Record<keyof JourneyCohort, string>>
+const bills = computed(() => billsTotal(props.stats))
+
+/** The headline already shows entries, certificates and redemptions. */
+const inHeadline = ['Входы на страницу', 'Получили сертификат', 'Погасили сертификат']
+const groups = computed(() =>
+  [
+    {
+      title: 'На странице акции',
+      base: props.stats.views,
+      steps: participationSteps(props.stats),
+    },
+    {
+      title: 'Из выданных сертификатов',
+      base: props.stats.cohortIssued,
+      steps: certificateSteps(props.stats),
+    },
+  ]
+    .filter((group) => group.base)
+    .map((group) => ({
+      ...group,
+      steps: group.steps.filter((step) => !inHeadline.includes(step.label)),
+    }))
+)
 </script>
 <template>
-  <div class="mt-4 grid items-start gap-4 lg:gap-5" :class="{ 'lg:grid-cols-2': cohorts.length }">
+  <div class="mt-4 grid items-start gap-4 lg:gap-5" :class="{ 'lg:grid-cols-2': compares }">
     <section class="ui-panel @container flex flex-col tabular-nums">
       <h2 class="text-body font-semibold text-ink">Воронка участия</h2>
-      <p class="mt-3 text-label text-ink-secondary">Доля от входов за выбранный период</p>
-      <dl class="mt-4 space-y-3.5">
+      <dl class="mt-4 grid gap-x-4 gap-y-3 @min-[19rem]:grid-cols-3">
         <div
-          v-for="step in participationSteps(stats)"
+          v-for="step in headlineSteps(stats)"
           :key="step.label"
-          class="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-data tabular-nums"
+          class="grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-2 @min-[19rem]:flex @min-[19rem]:flex-col @min-[19rem]:items-start"
         >
-          <dt class="text-ink">{{ step.label }}</dt>
-          <dd class="font-semibold">{{ formatRuNumber(step.count) }}</dd>
-          <dd class="min-w-14 text-right font-semibold">
-            {{ share(step.count, stats.views) }}
-          </dd>
+          <dt class="text-label text-ink-secondary">{{ step.label }}</dt>
           <dd
-            aria-hidden="true"
-            class="col-span-full h-1.5 overflow-hidden rounded-full bg-surface-elevated"
+            class="row-span-2 text-title font-semibold text-ink @min-[19rem]:mt-1 @min-[19rem]:text-title-lg"
           >
-            <div
-              class="analytics-bar h-full rounded-full bg-status-success/85"
-              :style="{ width: (stats.views ? (step.count / stats.views) * 100 : 0) + '%' }"
-            />
+            {{ formatRuNumber(step.count) }}
           </dd>
+          <dd class="mt-0.5 text-label text-pretty text-ink-secondary">{{ step.note }}</dd>
         </div>
       </dl>
-      <template v-if="stats.cohortIssued">
-        <h3 class="mt-5 border-t border-border pt-4 text-body font-semibold">
-          Из выданных сертификатов · {{ formatRuNumber(stats.cohortIssued) }}
-        </h3>
-        <dl class="mt-3 space-y-3.5">
-          <div
-            v-for="step in clinicSteps(stats)"
-            :key="step.label"
-            class="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-data tabular-nums"
-          >
-            <dt class="text-ink">{{ step.label }}</dt>
-            <dd class="font-semibold">{{ formatRuNumber(step.count) }}</dd>
-            <dd class="min-w-14 text-right font-semibold">
-              {{ share(step.count, stats.cohortIssued) }}
-            </dd>
-          </div>
-        </dl>
-      </template>
+      <p v-if="bills" class="mt-4 text-label text-pretty text-ink-secondary">
+        Оценка суммы чеков <span class="text-body font-semibold text-ink">{{ bills.sum }}</span> ·
+        {{ bills.note }}
+      </p>
+      <div class="mt-5 grid gap-x-12 gap-y-5 border-t border-border pt-4 @min-[44rem]:grid-cols-2">
+        <div v-for="group in groups" :key="group.title">
+          <h3 class="text-data font-semibold">{{ group.title }}</h3>
+          <dl class="mt-3 space-y-3.5">
+            <div
+              v-for="step in group.steps"
+              :key="step.label"
+              class="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 gap-y-1.5 text-data"
+            >
+              <dt class="text-pretty text-ink">{{ step.label }}</dt>
+              <dd class="font-semibold">{{ formatRuNumber(step.count) }}</dd>
+              <dd class="min-w-14 text-right font-semibold">
+                {{ share(step.count, group.base) }}
+              </dd>
+              <dd
+                aria-hidden="true"
+                class="col-span-full h-1.5 overflow-hidden rounded-full bg-surface-elevated"
+              >
+                <div
+                  class="analytics-bar h-full rounded-full bg-status-success/85"
+                  :style="{ width: (step.count / group.base) * 100 + '%' }"
+                />
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+      <JourneySteps v-if="cohorts.length && !compares" class="mt-4" :cohorts="cohorts" />
     </section>
-    <section v-if="cohorts.length" class="ui-panel @container tabular-nums">
-      <h2 class="text-body font-semibold">
-        {{ cohorts.length > 1 ? 'Сравнение сценариев' : 'Сценарий участия' }}
-      </h2>
+    <section v-if="compares" class="ui-panel @container tabular-nums">
+      <h2 class="text-body font-semibold">Сравнение сценариев</h2>
       <table
         class="mt-4 w-full table-fixed border-collapse text-right text-data tabular-nums"
         aria-label="Результаты сценариев"
@@ -134,54 +146,7 @@ const details = {
           </tr>
         </tbody>
       </table>
-      <details class="group mt-2">
-        <summary class="ui-disclosure">
-          Все шаги и ошибки<ChevronDown
-            aria-hidden="true"
-            class="size-4 transition-transform duration-[var(--duration-fast)] group-open:rotate-180"
-          />
-        </summary>
-        <p class="my-3 text-label text-pretty text-ink-secondary">
-          Входы в одной вкладке за 30 минут считаем один раз. Визиты учитываем и без онлайн-записи.
-          <template v-if="hasRespins">Вторую попытку считаем от тех, кто участвовал.</template>
-          {{
-            cohorts.some((c) => c.mature)
-              ? 'Визиты сравниваем, когда с момента входа прошло 30 дней.'
-              : 'Для оценки визитов за 30 дней ещё рано.'
-          }}
-        </p>
-        <table
-          aria-label="Все шаги и ошибки по сценариям"
-          class="w-full table-fixed text-right text-label tabular-nums"
-        >
-          <thead>
-            <tr>
-              <th class="w-[44%] @max-[18rem]:w-[36%] text-left font-medium" scope="col">
-                Действие
-              </th>
-              <th
-                v-for="c in cohorts"
-                :key="c.mode"
-                scope="col"
-                class="pb-1 text-pretty font-medium @max-[18rem]:text-caption"
-              >
-                {{ modeName(c.mode) }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(label, key) in details" :key="key" class="border-t border-border">
-              <th
-                scope="row"
-                class="py-1.5 text-left font-normal text-ink-secondary @max-[18rem]:text-caption wrap-anywhere"
-              >
-                {{ label }}
-              </th>
-              <td v-for="c in cohorts" :key="c.mode">{{ formatRuNumber(c[key]) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </details>
+      <JourneySteps class="mt-2" :cohorts="cohorts" />
     </section>
   </div>
 </template>

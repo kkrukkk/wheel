@@ -42,7 +42,8 @@ export function campaignQr(type: 'svg' | 'png') {
 
     const options = {
       errorCorrectionLevel: 'M',
-      margin: 2,
+      // The quiet zone of the standard: printed codes stand on photos and coloured cards.
+      margin: 4,
       width: type === 'png' ? 1024 : 512,
       color: { dark: '#18181B', light: '#FFFFFF' },
     } as const

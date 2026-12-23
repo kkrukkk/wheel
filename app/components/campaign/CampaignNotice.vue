@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import CampaignMessage from './CampaignMessage.vue'
-import { campaignBackdrop } from '~/utils/campaignBackdrop'
+import { campaignTheme } from '~/utils/campaignTheme'
 import CampaignBrand from './CampaignBrand.vue'
 import RemeMark from '~/components/brand/RemeMark.vue'
-import type { CampaignViewModel } from '~~/shared/constants/presets'
+import { backdropPath, presetBackdrop } from '~~/shared/constants/campaign-art'
+import { getPresetById, type CampaignViewModel } from '~~/shared/constants/presets'
 
 /**
  * A full-page message in the campaign's own preset and frame: a 404, a failed load or a
@@ -20,34 +21,36 @@ const props = withDefaults(
     embedded?: boolean
   }>(),
   {
-    presetId: 'brandbook-olive',
+    presetId: undefined,
     campaign: null,
     embedded: false,
   }
 )
 
 defineSlots<{ action?: () => unknown }>()
-const preset = computed(() => props.campaign?.presetId ?? props.presetId)
-useHead({
-  htmlAttrs: { 'data-surface': 'campaign', 'data-preset': preset },
-  meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
-})
+/** A page without a campaign wears the clinic's own theme with its photograph. */
+const clinicPreset = getPresetById(null).id
+const clinicLook = {
+  presetId: clinicPreset,
+  backgroundImagePath: backdropPath(presetBackdrop(clinicPreset).id),
+  headerStyle: 'plain' as const,
+}
+const theme = computed(() =>
+  campaignTheme(props.campaign ?? (props.presetId ? null : clinicLook), props.presetId)
+)
+useCampaignDocument(theme)
 </script>
 
 <template>
   <div class="@container/campaign-host">
     <div
-      data-surface="campaign"
-      :data-preset="preset"
-      v-bind="campaignBackdrop(campaign)"
-      class="campaign-page-root @container relative isolate flex flex-col antialiased"
+      v-bind="theme"
+      class="campaign-page-root antialiased"
       :class="embedded ? 'campaign-embedded min-h-full' : 'min-h-dvh'"
     >
       <header v-if="!embedded && (!campaign || campaign.showLogo)" class="campaign-header">
-        <div class="campaign-header-inner">
-          <CampaignBrand v-if="campaign" :campaign="campaign" class="h-6 w-auto @3xl:h-7" />
-          <RemeMark v-else variant="wordmark" class="h-6 w-auto @3xl:h-7" />
-        </div>
+        <CampaignBrand v-if="campaign" :campaign="campaign" class="campaign-brand" />
+        <RemeMark v-else variant="wordmark" class="campaign-brand" />
       </header>
       <CampaignMessage :title="title" :description="description">
         <template v-if="$slots.action" #action><slot name="action" /></template>

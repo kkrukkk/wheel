@@ -228,6 +228,9 @@ for (const { slug, opens, spins, bookings } of plan) {
   const entries = Array.from({ length: opens }, () => randomUUID())
   for (let i = 0; i < opens; i += 1) {
     await event(slug, 'wheel_open', deviceFor(), weighted(CHANNELS[slug]), entries[i])
+    // Everyone who takes part has typed a phone number; about as many again give up on the form.
+    if (spins && i < spins * 1.6)
+      await event(slug, 'form_start', deviceFor(), weighted(CHANNELS[slug]), entries[i])
   }
   for (let i = 0; i < spins; i += 1) {
     const [name, messenger] = PATIENTS[patientIndex % PATIENTS.length]
@@ -390,6 +393,9 @@ try {
   if (process.env.DEMO_BASE_URL && !process.env.DATABASE_PATH)
     throw new Error('set DATABASE_PATH to the database of the server at DEMO_BASE_URL')
   const { default: Database } = await import('better-sqlite3')
+  const { DAY_MS, formatMskDateYmd, mskDateEndInclusiveMs } =
+    await import('../shared/domain/msk.ts')
+  const endOfToday = mskDateEndInclusiveMs(formatMskDateYmd(Date.now()))
   const sqlite = new Database(dbPath, { fileMustExist: true })
   const expired = sqlite
     .prepare(
@@ -397,7 +403,7 @@ try {
         WHERE campaign_id = 'cmp-first-visit' AND status = 'ISSUED'
           AND id IN (SELECT value FROM json_each(?)) AND lead_id IN (SELECT id FROM leads WHERE canonical_phone LIKE '%5577')`
     )
-    .run(Date.now() - 3 * 24 * 60 * 60 * 1000, JSON.stringify([...stressIds])).changes
+    .run(endOfToday - 3 * DAY_MS, JSON.stringify([...stressIds])).changes
   // Keep one near-expiry certificate for the desk.
   sqlite
     .prepare(
@@ -405,7 +411,7 @@ try {
         WHERE campaign_id = 'cmp-bellarti-winter' AND status = 'ISSUED'
           AND id IN (SELECT value FROM json_each(?)) AND lead_id IN (SELECT id FROM leads WHERE canonical_phone LIKE '%0015577')`
     )
-    .run(Date.now() + 2 * 24 * 60 * 60 * 1000, JSON.stringify([...stressIds]))
+    .run(endOfToday + 2 * DAY_MS, JSON.stringify([...stressIds]))
   sqlite.close()
   if (expired === 0)
     console.warn(`  no certificate back-dated in ${dbPath}: is it the server's DB?`)

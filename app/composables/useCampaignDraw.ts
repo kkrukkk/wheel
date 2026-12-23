@@ -7,7 +7,7 @@ import type GiftReveal from '~/components/campaign/GiftReveal.vue'
 import { revealInFrame } from '~/utils/fullyVisible'
 import { isCompactCampaignWidth } from '~/utils/campaignLayout'
 import { participationFailure } from './useParticipation'
-import { SCRATCH_SKIP_LABEL } from '~~/shared/domain/mechanic'
+import { revealLabels } from '~~/shared/domain/mechanic'
 export interface SpinSubmitPayload {
   selection?: PrizeSelection
   phone: string
@@ -105,14 +105,6 @@ export function useCampaignDraw(
    * asked for the phone first): a gift without a choice is claimed at once, with no second press.
    */
   const fromForm = ref(false)
-  const linkRequested = ref(false)
-  const canGoBack = computed(
-    () =>
-      !fromForm.value &&
-      !linkRequested.value &&
-      !choiceOpen.value &&
-      (held.value?.canRespin || !!held.value?.firstPrize)
-  )
   let expiry: number | undefined
   const needsHold = computed(() => wheelFirst.value || props.campaign.allowRespin)
   const wheelStageRef = ref<InstanceType<typeof WheelStage> | null>(null)
@@ -134,8 +126,12 @@ export function useCampaignDraw(
   const phase = ref<'ready' | 'requesting' | 'spinning'>('ready')
   const localSubmitting = computed(() => phase.value === 'requesting')
   const localSpinning = computed(() => phase.value === 'spinning')
+  /** The attempt in progress is the second one: its own button reports it. */
+  const respinning = ref(false)
   const isLocked = computed(() => phase.value !== 'ready')
   const intro = computed(() => wheelFirst.value && !contactOpen.value && !held.value)
+  const offer = computed(() => !!held.value && !localSpinning.value)
+  const comparing = computed(() => offer.value && choiceOpen.value && choices.value.length === 2)
   /** A spin_first page opens on the wheel only in a compact container; wide pages show the form. */
   function wheelOpensPage() {
     const root = rootRef.value
@@ -147,8 +143,11 @@ export function useCampaignDraw(
   /** The wedge the wheel stopped on, lit for a beat before the certificate takes the stage. */
   const landedSectorId = ref<string | null>(null)
   const stageLeaving = ref(false)
-  /** The certificate arrives from a spin in this visit (not recovered on load): it gets an entrance. */
-  const certificateArriving = ref(false)
+  /** How the ticket got on the screen: from the draw, by a claim in place, or by a recovery. */
+  const arrival = ref<'draw' | 'claim'>()
+  function markClaim() {
+    arrival.value = offer.value && !comparing.value ? 'claim' : 'draw'
+  }
   let landingTimer: number | undefined
 
   let disposed = false
@@ -157,12 +156,12 @@ export function useCampaignDraw(
     captured = undefined
     fromForm.value = false
     selectedId.value = undefined
-    linkRequested.value = false
     held.value = null
     choiceOpen.value = false
   }
 
   function cancelReveal() {
+    wheelStageRef.value?.stop()
     resetOffer()
     clearTimeout(landingTimer)
     landedSectorId.value = null
@@ -187,7 +186,6 @@ export function useCampaignDraw(
     const previous = held.value
     if (!previous) return
     if (isLocked.value) {
-      giftStageRef.value?.uncover()
       expiry = window.setTimeout(expireOffer, 500)
       return
     }
@@ -248,38 +246,34 @@ export function useCampaignDraw(
     resetOffer()
     window.clearTimeout(landingTimer)
   })
-  /** How long the landed wedge stays lit, and the last part of it in which the wheel steps back. */
-  const LANDING_HOLD_MS = 320
+  /** How long the guest looks at the winning wedge, and the end of it in which the wheel goes. */
+  const LANDING_HOLD_MS = 500
   const STAGE_EXIT_MS = 140
 
   /**
-   * The end of the draw: the wheel has stopped, the winning wedge stays lit while the others step
-   * back, then the wheel fades and `reveal` shows the result. The page stays locked throughout, so
-   * no second submit can start. Reduced motion, or a prize no longer on this wheel, reveals at once.
+   * The end of the draw. The winning wedge stays lit for a beat; the letter and the scratch card
+   * already show the gift. Then the whole step fades and `reveal` shows the result. The page stays
+   * locked throughout, so no second submit can start. Reduced motion reveals at once.
    */
-  function landThenReveal(sectorId: string | null, reveal: () => void, toCertificate = true) {
+  function landThenReveal(sectorId: string, reveal: () => void) {
     window.clearTimeout(landingTimer)
     const done = () => {
       landedSectorId.value = null
       stageLeaving.value = false
-      certificateArriving.value = toCertificate
+      arrival.value = 'draw'
       reveal()
     }
-    // The letter and scratch card already show the gift. Only the wheel needs a landing beat.
-    if (
-      !sectorId ||
-      document.hidden ||
-      props.campaign.mechanic !== 'wheel' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       done()
       return
     }
-    landedSectorId.value = sectorId
-    landingTimer = window.setTimeout(() => {
+    const leave = () => {
       stageLeaving.value = true
       landingTimer = window.setTimeout(done, STAGE_EXIT_MS)
-    }, LANDING_HOLD_MS - STAGE_EXIT_MS)
+    }
+    if (props.campaign.mechanic !== 'wheel') return leave()
+    landedSectorId.value = sectorId
+    landingTimer = window.setTimeout(leave, LANDING_HOLD_MS - STAGE_EXIT_MS)
   }
 
   watch(
@@ -302,7 +296,7 @@ export function useCampaignDraw(
   watch(
     () => props.screenState,
     (state, previous) => {
-      if (state === 'wheel') certificateArriving.value = false
+      if (state === 'wheel') arrival.value = undefined
       if (
         props.mode === 'standalone' &&
         previous === 'wheel' &&
@@ -351,7 +345,7 @@ export function useCampaignDraw(
     const prize = props.previewDraw?.simulatePrize(props.campaign)
     if (!prize) return
     presentOffer(prize, false)
-    // Past the choice, as after «Забрать этот подарок»: «Вернуться к выбору» still leads back.
+    // The preview opens directly on the selected gift and the contact form.
     choiceOpen.value = false
   }
   if (props.mode === 'preview') {
@@ -362,7 +356,7 @@ export function useCampaignDraw(
   function submitPreview() {
     if (props.mode !== 'preview' || isLocked.value) return
     if (held.value) {
-      certificateArriving.value = true
+      markClaim()
       if (selection.value) emit('spinComplete', { sectorId: selection.value.winningSectorId })
     } else if (needsHold.value && !contactOpen.value) void reserve('draw', undefined, true)
     else runPreviewTestSpin()
@@ -382,7 +376,7 @@ export function useCampaignDraw(
       fromForm.value = false
       choiceOpen.value = false
       formError.value =
-        'Повторное участие по этому номеру недоступно. Проверьте номер. Бронь сохранена.'
+        'По этому номеру подарок уже получен. Проверьте номер или обратитесь к администратору клиники.'
       void nextTick(() => contactForm.value?.focusPhone())
       return
     }
@@ -426,12 +420,6 @@ export function useCampaignDraw(
       else rootRef.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
     })
   }
-  function returnToChoice() {
-    if (isLocked.value || !canGoBack.value) return
-    choiceOpen.value = true
-    formError.value = null
-    focusOffer()
-  }
   function acceptGift() {
     if (isLocked.value || !selection.value) return
     if (props.mode === 'preview' && fromForm.value) submitPreview()
@@ -447,8 +435,7 @@ export function useCampaignDraw(
   }
   async function animatePrize(
     prize: Pick<HeldPrize, 'winningSectorId' | 'landingOffsetRatio'>,
-    finish: () => void,
-    toCertificate = true
+    finish: () => void
   ) {
     const index = visibleSectors.value.findIndex((s) => s.id === prize.winningSectorId)
     const wheel = wheelStageRef.value ?? giftStageRef.value
@@ -459,41 +446,30 @@ export function useCampaignDraw(
     phase.value = 'spinning'
     const revision = props.campaign.revision
     await nextTick()
-    if (disposed || props.campaign.revision !== revision || props.screenState !== 'wheel') return
+    if (disposed || props.campaign.revision !== revision || props.screenState !== 'wheel') {
+      phase.value = 'ready'
+      return
+    }
     announcement.value =
-      props.campaign.mechanic === 'scratch'
-        ? `Сотрите покрытие или нажмите «${SCRATCH_SKIP_LABEL}»`
-        : props.campaign.mechanic === 'envelope'
-          ? 'Открываем конверт…'
-          : props.mode === 'preview'
-            ? 'Тестовая прокрутка колеса…'
-            : 'Колесо вращается…'
+      props.mode === 'preview' && props.campaign.mechanic === 'wheel'
+        ? 'Тестовая прокрутка колеса…'
+        : revealLabels[props.campaign.mechanic]
     if (props.mode === 'standalone') emit('spinStart')
     const stage = wheelRegion.value
-    if (
-      stage &&
-      (props.campaign.mechanic === 'scratch' ||
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-    ) {
+    if (stage && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       if (window.self === window.top) stage.scrollIntoView({ block: 'nearest' })
       else void revealInFrame(stage)
     }
-    if (props.campaign.mechanic === 'scratch')
-      rootRef.value?.querySelector<HTMLElement>('.campaign-skip')?.focus({ preventScroll: true })
     wheel.spinTo(
       index,
       () => {
         if (disposed || props.campaign.revision !== revision || props.screenState !== 'wheel')
           return
-        landThenReveal(
-          prize.winningSectorId,
-          () => {
-            phase.value = 'ready'
-            if (props.mode === 'standalone' && !document.hidden) emit('metric', 'wheel_landed')
-            finish()
-          },
-          toCertificate
-        )
+        landThenReveal(prize.winningSectorId, () => {
+          phase.value = 'ready'
+          if (props.mode === 'standalone' && !document.hidden) emit('metric', 'wheel_landed')
+          finish()
+        })
       },
       prize.landingOffsetRatio
     )
@@ -508,7 +484,9 @@ export function useCampaignDraw(
     if (!preview && !props.attempt) return
     spinRequested.value = true
     formError.value = null
+    respinning.value = action === 'respin'
     phase.value = 'requesting'
+    if (!held.value) wheelStageRef.value?.brace()
     const revision = props.campaign.revision
     try {
       const prize = preview
@@ -532,21 +510,18 @@ export function useCampaignDraw(
         formError.value = 'Других подарков сейчас нет. Первый подарок остаётся за вами.'
         return
       }
-      animatePrize(
-        prize,
-        () => {
-          if (props.campaign.revision !== revision || props.screenState !== 'wheel') return
-          presentOffer(prize)
-          announcement.value = heldSector.value?.fullTitle ?? 'Подарок выбран'
-          if (fromForm.value && !choiceOpen.value) {
-            if (preview) submitPreview()
-            else if (captured) void handleFormSubmit(captured)
-          }
-        },
-        false
-      )
+      animatePrize(prize, () => {
+        if (props.campaign.revision !== revision || props.screenState !== 'wheel') return
+        presentOffer(prize)
+        announcement.value = heldSector.value?.fullTitle ?? 'Подарок выбран'
+        if (fromForm.value && !choiceOpen.value) {
+          if (preview) submitPreview()
+          else if (captured) void handleFormSubmit(captured)
+        }
+      })
     } catch (error) {
       phase.value = 'ready'
+      wheelStageRef.value?.relax()
       if (!disposed && props.screenState === 'wheel') showFailure(participationFailure(error))
     }
   }
@@ -558,7 +533,9 @@ export function useCampaignDraw(
     }
     spinRequested.value = true
     formError.value = null
+    respinning.value = false
     phase.value = 'requesting'
+    if (!held.value) wheelStageRef.value?.brace()
     const chosen = selection.value
     if (held.value && !chosen) {
       phase.value = 'ready'
@@ -571,6 +548,7 @@ export function useCampaignDraw(
       const result = await props.onSubmitSpin({ ...payload, selection: requested })
       if (disposed || props.screenState !== 'wheel') return
       if (!result.ok) {
+        wheelStageRef.value?.relax()
         showFailure(result)
         return
       }
@@ -581,10 +559,11 @@ export function useCampaignDraw(
         emit('spinComplete', { sectorId: result.winningSectorId, entitlement: result.entitlement })
       }
       if (requested || result.replayed) {
-        certificateArriving.value = true
+        markClaim()
         finish()
       } else animatePrize(result, finish)
     } catch (error) {
+      wheelStageRef.value?.relax()
       showFailure(participationFailure(error))
     } finally {
       if (localSubmitting.value) phase.value = 'ready'
@@ -598,14 +577,13 @@ export function useCampaignDraw(
     wheelFirst,
     wheelOpensPage,
     held,
+    offer,
+    comparing,
     choiceOpen,
     choices,
     selectedId,
     selection,
     fromForm,
-    canGoBack,
-    linkRequested,
-    returnToChoice,
     heldSector,
     wheelStageRef,
     giftStageRef,
@@ -613,10 +591,13 @@ export function useCampaignDraw(
     announcement,
     localSubmitting,
     localSpinning,
+    respinning,
     intro,
     landedSectorId,
     stageLeaving,
-    certificateArriving,
+    stageExitMs: STAGE_EXIT_MS,
+    arrival,
+    spinRequested,
     isLocked,
     visibleSectors,
     retryWithAnotherPhone,

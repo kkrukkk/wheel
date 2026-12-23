@@ -1,5 +1,10 @@
 export const sectorMediaFields = [
-  { field: 'iconPath', label: 'Иконка приза', upload: 'Загрузить иконку', remove: 'Убрать иконку' },
+  {
+    field: 'iconPath',
+    label: 'Иконка подарка',
+    upload: 'Загрузить иконку',
+    remove: 'Убрать иконку',
+  },
   {
     field: 'resultImagePath',
     label: 'Изображение сертификата',

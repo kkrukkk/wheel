@@ -2,7 +2,8 @@ import { ANALYTICS_SOURCES } from '../../shared/constants/placements'
 import type { SqliteClient } from '../db/client'
 import type { AnalyticsResponse, LayoutComparison } from '../../shared/domain/analytics'
 import { readCohorts } from './cohorts'
-import { formatMskDateYmd, mskDateStartMs } from '../../shared/domain/msk'
+import { CONFIRMED_VISIT } from './leads-query'
+import { DAY_MS, MSK_OFFSET_MS, formatMskDateYmd, mskDateStartMs } from '../../shared/domain/msk'
 import { PRIZE_HOLD_MS } from '../../shared/constants/domain'
 
 /** Cohorts use entry time. Inventory and source breakdowns use issuance time. */
@@ -48,50 +49,59 @@ export function readAnalyticsOverview(
   }
   const entWhereSql = entWhere.join(' AND ')
 
-  const entStats = sqlite
+  const byCampaign = sqlite
     .prepare(
-      `SELECT
-         COUNT(*) AS total_issued,
-         COUNT(*) FILTER (WHERE e.status = 'REDEEMED') AS total_redeemed,
+      `SELECT e.campaign_id AS campaignId,
+         COUNT(*) AS issued,
+         COUNT(*) FILTER (WHERE ${CONFIRMED_VISIT}) AS visits,
+         COUNT(*) FILTER (WHERE e.status = 'REDEEMED') AS redeemed,
          COUNT(*) FILTER (WHERE e.status = 'VOIDED') AS voided,
          COUNT(*) FILTER (WHERE e.status = 'ISSUED' AND e.expires_at_ms < ?) AS expired
-       FROM entitlements e
-       WHERE ${entWhereSql}`
+       FROM entitlements e JOIN leads l ON l.id = e.lead_id
+       WHERE ${entWhereSql} GROUP BY e.campaign_id`
     )
-    .get(nowMs, ...entParams) as {
-    total_issued: number
-    total_redeemed: number
-    expired: number
-    voided: number
-  }
+    .all(nowMs, ...entParams) as Array<
+    AnalyticsResponse['campaignResults'][number] & { expired: number; voided: number }
+  >
 
-  const issuedCount = entStats.total_issued
-  const redeemedCount = entStats.total_redeemed
+  let issuedCount = 0
+  let redeemedCount = 0
+  const outcomes = { active: 0, expired: 0, voided: 0 }
+  for (const row of byCampaign) {
+    issuedCount += row.issued
+    redeemedCount += row.redeemed
+    outcomes.active += row.issued - row.redeemed - row.voided - row.expired
+    outcomes.expired += row.expired
+    outcomes.voided += row.voided
+  }
   const grouped = sqlite
     .prepare(
       `WITH dimension AS (
     SELECT lower(trim(json_extract(l.attribution_json,'$.utmSource'))) raw_source,
-           json_extract(l.attribution_json,'$.deviceType') raw_device, e.status
+           json_extract(l.attribution_json,'$.deviceType') raw_device, e.status,
+           ${CONFIRMED_VISIT} visited
       FROM entitlements e JOIN leads l ON e.lead_id=l.id WHERE ${entWhereSql}
     )
     SELECT CASE WHEN coalesce(raw_source, '')='' THEN 'Не указан'
                 WHEN raw_source IN (SELECT value FROM json_each(?)) THEN raw_source
                 ELSE 'Другие' END source,
            CASE WHEN raw_device IN ('mobile','tablet','desktop') THEN raw_device ELSE 'unknown' END device,
-           count(*) n, sum(status='REDEEMED') redeemed
+           count(*) n, sum(visited) visits, sum(status='REDEEMED') redeemed
       FROM dimension GROUP BY source,device`
     )
     .all(...entParams, JSON.stringify(ANALYTICS_SOURCES)) as {
     source: string
     device: string | null
     n: number
+    visits: number
     redeemed: number
   }[]
-  const utmMap = new Map<string, { spins: number; redeemed: number }>()
+  const utmMap = new Map<string, { spins: number; visits: number; redeemed: number }>()
   const deviceMap = new Map<string, number>()
   for (const row of grouped) {
-    const totals = utmMap.get(row.source) ?? { spins: 0, redeemed: 0 }
+    const totals = utmMap.get(row.source) ?? { spins: 0, visits: 0, redeemed: 0 }
     totals.spins += row.n
+    totals.visits += row.visits
     totals.redeemed += row.redeemed
     utmMap.set(row.source, totals)
     const device = row.device || 'unknown'
@@ -102,6 +112,7 @@ export function readAnalyticsOverview(
     .map(([source, val]) => ({
       source,
       spins: val.spins,
+      visits: val.visits,
       redeemed: val.redeemed,
       sharePct: Math.round((val.spins / totalLeadsInPeriod) * 100),
       redeemPct: val.spins > 0 ? Math.round((val.redeemed / val.spins) * 100) : 0,
@@ -222,13 +233,17 @@ export function readAnalyticsOverview(
     cohorts,
     untrackedEntries,
     comparisons,
+    campaignResults: campaignId
+      ? []
+      : byCampaign.map(({ campaignId, issued, visits, redeemed }) => ({
+          campaignId,
+          issued,
+          visits,
+          redeemed,
+        })),
     hasData:
       kpis.views > 0 || untrackedEntries > 0 || issuedCount > 0 || timeline.redeemedTotal > 0,
-    outcomes: {
-      active: issuedCount - redeemedCount - entStats.expired - entStats.voided,
-      expired: entStats.expired,
-      voided: entStats.voided,
-    },
+    outcomes,
     kpis: { ...kpis, issued: issuedCount, redeemed: redeemedCount },
     utmBreakdown,
     deviceSplit,
@@ -237,7 +252,7 @@ export function readAnalyticsOverview(
   }
 }
 
-const GIFT_CHANNELS = ['phone', 'telegram', 'max'] as const
+const GIFT_CHANNELS = ['phone', 'max', 'telegram'] as const
 
 function readGiftChannels(
   sqlite: SqliteClient,
@@ -283,11 +298,9 @@ function readGiftChannels(
   })
 }
 
-const DAY_MS = 86_400_000
 const MAX_DAYS = 45
 const MAX_WEEKS = 52
-const mskDay = (column: string) => `date((${column} + 10800000) / 1000, 'unixepoch')`
-const addDays = (ymd: string, days: number) => formatMskDateYmd(mskDateStartMs(ymd) + days * DAY_MS)
+const mskDay = (column: string) => `date((${column} + ${MSK_OFFSET_MS}) / 1000.0, 'unixepoch')`
 
 function readTimeline(
   sqlite: SqliteClient,
@@ -327,31 +340,31 @@ function readTimeline(
         .all(first, range.toMs, ...scopeParams) as Array<{ d: string; n: number }>
     ).map((r) => [r.d, r.n])
   )
-  const startYmd = formatMskDateYmd(first)
-  const endYmd = formatMskDateYmd(range.toMs)
-  const days = Math.round((mskDateStartMs(endYmd) - mskDateStartMs(startYmd)) / DAY_MS) + 1
+  const start = mskDateStartMs(formatMskDateYmd(first))
+  const end = mskDateStartMs(formatMskDateYmd(range.toMs))
+  const days = (end - start) / DAY_MS + 1
   const unit = days > MAX_DAYS ? 'week' : 'day'
   const step = unit === 'week' ? 7 : 1
-  // Weeks start on Monday.
-  const weekday = (new Date(mskDateStartMs(startYmd) + 3 * 3_600_000).getUTCDay() + 6) % 7
-  let cursor = unit === 'week' ? addDays(startYmd, -weekday) : startYmd
+  // Keep only the visible Monday-based weeks. Totals still cover the full query.
+  const weekday = (new Date(start + MSK_OFFSET_MS).getUTCDay() + 6) % 7
+  const firstBucket = unit === 'week' ? start - weekday * DAY_MS : start
+  const count = Math.floor((end - firstBucket) / (step * DAY_MS)) + 1
+  const skip = unit === 'week' ? Math.max(0, count - MAX_WEEKS) : 0
   const buckets: AnalyticsResponse['timeline']['buckets'] = []
-  while (cursor <= endYmd) {
-    let i = 0
-    let r = 0
+  for (let index = skip; index < count; index++) {
+    const cursor = firstBucket + index * step * DAY_MS
+    const bucket = { fromYmd: formatMskDateYmd(cursor), issued: 0, redeemed: 0 }
     for (let d = 0; d < step; d++) {
-      const day = addDays(cursor, d)
-      i += issued.get(day) ?? 0
-      r += redeemed.get(day) ?? 0
+      const day = formatMskDateYmd(cursor + d * DAY_MS)
+      bucket.issued += issued.get(day) ?? 0
+      bucket.redeemed += redeemed.get(day) ?? 0
     }
-    buckets.push({ fromYmd: cursor, issued: i, redeemed: r })
-    cursor = addDays(cursor, step)
+    buckets.push(bucket)
   }
-  const truncated = buckets.length > MAX_WEEKS
   return {
     unit,
-    truncated,
-    redeemedTotal: buckets.reduce((sum, b) => sum + b.redeemed, 0),
-    buckets: truncated ? buckets.slice(-MAX_WEEKS) : buckets,
+    truncated: skip > 0,
+    redeemedTotal: Array.from(redeemed.values()).reduce((sum, count) => sum + count, 0),
+    buckets,
   }
 }

@@ -13,5 +13,8 @@ const colors = {
 </script>
 
 <template>
-  <span :class="colors[state.tone]">{{ state.label }}</span>
+  <span class="inline-flex items-baseline gap-1.5 font-medium" :class="colors[state.tone]">
+    <span aria-hidden="true" class="size-1.5 shrink-0 self-center rounded-full bg-current" />
+    {{ state.label }}
+  </span>
 </template>

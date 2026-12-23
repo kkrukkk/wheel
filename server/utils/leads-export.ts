@@ -1,4 +1,5 @@
 import type { SqliteClient } from '../db/client'
+import type { LeadListItemDTO } from '../../shared/schemas/admin'
 import { leadsForExport, type LeadQueryFilters } from './leads-query'
 import { formatEntitlementStatusRu } from '../../shared/domain/entitlement-state'
 import type { FollowUpStatus } from '../../shared/constants/domain'
@@ -30,12 +31,13 @@ export function exportLeads(sqlite: SqliteClient, q: LeadQueryFilters) {
     'Свыше 4 000 ₽',
   ]
 
-  return { headers, rows: exportRows(sqlite, q) }
+  const { items, filtered } = leadsForExport(sqlite, q)
+  return { headers, rows: exportRows(items), filtered }
 }
 
 // Consume the SQLite cursor once while formatting, without a second table of raw values.
-function* exportRows(sqlite: SqliteClient, q: LeadQueryFilters) {
-  for (const item of leadsForExport(sqlite, q))
+function* exportRows(items: Iterable<LeadListItemDTO>) {
+  for (const item of items)
     yield [
       item.opaqueId,
       item.campaignName,

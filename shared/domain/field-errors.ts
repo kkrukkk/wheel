@@ -42,7 +42,7 @@ const EDITOR_FIELDS: Record<string, { tab: ValidationTab; label: string }> = {
   'result.resultHeadline': { tab: 'result', label: 'Надзаголовок сертификата' },
   'result.resultDescription': { tab: 'result', label: 'Как воспользоваться подарком' },
   'result.sqnsBookingUrl': { tab: 'result', label: 'Ссылка на онлайн-запись SQNS' },
-  sectors: { tab: 'sectors', label: 'Призы' },
+  sectors: { tab: 'sectors', label: 'Подарки' },
   'sectors.shortLabel': { tab: 'sectors', label: 'Надпись на колесе' },
   'sectors.valuationRub': { tab: 'sectors', label: 'Оценочная стоимость' },
   'sectors.prizeValue': { tab: 'sectors', label: 'Размер скидки или название подарка' },
@@ -94,11 +94,11 @@ function describeEditorPath(path: ReadonlyArray<PropertyKey>): EditorFieldRef | 
   return { field, target, tab: meta.tab, label: meta.label, sectorIndex, formFieldIndex }
 }
 
-/** «Призы → приз 2 → Надпись на колесе»: the way to the field from the tab bar. */
+/** «Подарки → подарок 2 → Надпись на колесе»: the way to the field from the tab bar. */
 function editorFieldPath(ref: EditorFieldRef, sectorName?: string) {
   const parts = [EDITOR_TAB_LABELS[ref.tab]]
   if (ref.sectorIndex !== undefined) {
-    parts.push(sectorName?.trim() ? `«${sectorName.trim()}»` : `приз ${ref.sectorIndex + 1}`)
+    parts.push(sectorName?.trim() ? `«${sectorName.trim()}»` : `подарок ${ref.sectorIndex + 1}`)
   }
   if (ref.formFieldIndex !== undefined) parts.push(`поле анкеты ${ref.formFieldIndex + 1}`)
   if (ref.field !== 'sectors') parts.push(ref.label)
@@ -208,8 +208,8 @@ export function editorIssueAt(
 const PAPER_WORDING: ReadonlyArray<[RegExp, string]> = [
   [/Вторая строка на колесе/g, 'Вторая строка названия'],
   [/вторая строка на колесе/g, 'вторая строка названия'],
-  [/Надпись на колесе/g, 'Короткое название приза'],
-  [/надпись на колесе/g, 'короткое название приза'],
+  [/Надпись на колесе/g, 'Короткое название подарка'],
+  [/надпись на колесе/g, 'короткое название подарка'],
 ]
 
 export function issueForMechanic(issue: EditorIssue, mechanic: string): EditorIssue {

@@ -1,20 +1,59 @@
 import type { AnalyticsResponse, JourneyCohort } from '~~/shared/domain/analytics'
-import { formatMskDateRu, formatMskDateTimeRu } from '~~/shared/domain/msk'
+import {
+  DAY_MS,
+  formatMskDateRu,
+  formatMskDateTimeRu,
+  formatMskDateYmd,
+  mskDateStartMs,
+} from '~~/shared/domain/msk'
 import { formatRuNumber, formatRuPercent } from '~~/shared/constants/presets'
 
-/** Online steps share the entries; clinic outcomes share the certificates issued to them. */
-export function participationSteps(stats: AnalyticsResponse['kpis']) {
+/** The three numbers that answer «как идёт акция», each with the base of its share. */
+export function headlineSteps(stats: AnalyticsResponse['kpis']) {
   return [
-    { label: 'Уникальные входы', count: stats.views },
-    { label: 'Участвовали', count: stats.wheelSpins },
-    { label: 'Получили сертификат', count: stats.cohortIssued },
-    { label: 'Перешли к записи', count: stats.sqnsClicks },
+    { label: 'Входы', count: stats.views, note: 'открытия страницы' },
+    {
+      label: 'Сертификаты',
+      count: stats.cohortIssued,
+      note: share(stats.cohortIssued, stats.views) + ' от входов',
+    },
+    {
+      label: 'Погашения',
+      count: stats.cohortRedeemed,
+      note: share(stats.cohortRedeemed, stats.cohortIssued) + ' от сертификатов',
+    },
   ]
 }
 
-/** A guest may come to the clinic without booking online, so visits are not below bookings. */
-export function clinicSteps(stats: AnalyticsResponse['kpis']) {
+/** Steps up to the certificate share the entries, everything after it shares the certificates. */
+export function participationSteps(stats: AnalyticsResponse['kpis']) {
+  // One scenario opens with the form, the other with the draw: the larger step came first.
+  const steps = [
+    ...(stats.inputs ? [{ label: 'Начали заполнять форму', count: stats.inputs }] : []),
+    { label: 'Участвовали', count: stats.wheelSpins },
+  ].sort((a, b) => b.count - a.count)
   return [
+    { label: 'Входы на страницу', count: stats.views },
+    ...steps,
+    ...(stats.unclaimed ? [{ label: 'Выиграли, но не забрали', count: stats.unclaimed }] : []),
+    { label: 'Получили сертификат', count: stats.cohortIssued },
+  ]
+}
+
+/** What redeemed certificates have brought at least. Null while no gift with a minimum bill is used. */
+export function billsTotal(stats: AnalyticsResponse['kpis']) {
+  return stats.billed
+    ? {
+        sum: 'от ' + formatRuNumber(stats.billsRub) + ' ₽',
+        note: `минимальный чек за вычетом скидки, ${formatRuNumber(stats.billed)} из ${formatRuNumber(stats.cohortRedeemed)} погашений`,
+      }
+    : null
+}
+
+/** A guest may come to the clinic without booking online, so visits are not below bookings. */
+export function certificateSteps(stats: AnalyticsResponse['kpis']) {
+  return [
+    { label: 'Перешли к записи или позвонили', count: stats.sqnsClicks },
     { label: 'Записались', count: stats.bookings },
     { label: 'Пришли в клинику', count: stats.visits },
     { label: 'Погасили сертификат', count: stats.cohortRedeemed },
@@ -50,6 +89,27 @@ export function reportPeriod({ fromMs, toMs, asOfMs }: AnalyticsResponse['window
   return start === end || fromMs > to ? start : start + ' – ' + end
 }
 
+export function reportDates({ fromMs, toMs, asOfMs }: AnalyticsResponse['window']) {
+  return {
+    from: fromMs === null ? undefined : formatMskDateYmd(fromMs),
+    to: fromMs === null && toMs === null ? undefined : formatMskDateYmd(toMs ?? asOfMs),
+  }
+}
+
+/** A calendar week can straddle either edge of the report. Links must match the bars. */
+export function operationDates(
+  { fromMs, toMs, asOfMs }: AnalyticsResponse['window'],
+  unit: AnalyticsResponse['timeline']['unit'],
+  fromYmd: string
+) {
+  const start = mskDateStartMs(fromYmd)
+  const end = start + (unit === 'week' ? 7 : 1) * DAY_MS - 1
+  return {
+    from: formatMskDateYmd(Math.max(fromMs ?? start, start)),
+    to: formatMskDateYmd(Math.min(toMs ?? asOfMs, asOfMs, end)),
+  }
+}
+
 // Build from the same counts as the on-screen comparison. Never include people,
 // prize codes, search terms or free-form attribution in a message for the team.
 export function teamReport(data: AnalyticsResponse, scope: string) {
@@ -60,8 +120,8 @@ export function teamReport(data: AnalyticsResponse, scope: string) {
       rows.push(step.label + ' — ' + formatRuNumber(step.count))
     }
     if (data.kpis.cohortIssued) {
-      rows.push('', 'В клинике, из ' + formatRuNumber(data.kpis.cohortIssued) + ' выданных')
-      for (const step of clinicSteps(data.kpis)) {
+      rows.push('', 'Доли от выданных сертификатов')
+      for (const step of certificateSteps(data.kpis)) {
         rows.push(
           step.label +
             ' — ' +
@@ -72,6 +132,8 @@ export function teamReport(data: AnalyticsResponse, scope: string) {
         )
       }
     }
+    const bills = billsTotal(data.kpis)
+    if (bills) rows.push('Чеки гостей — ' + bills.sum + ' (' + bills.note + ')')
   }
   if (data.untrackedEntries)
     rows.push('Открытия вне расчёта — ' + formatRuNumber(data.untrackedEntries))

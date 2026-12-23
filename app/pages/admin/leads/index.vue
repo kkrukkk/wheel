@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import ListPagination from '~/components/admin/ListPagination.vue'
+import LeadPeriodPicker from '~/components/admin/LeadPeriodPicker.vue'
+import { leadDates, leadEventTime, periodDates } from '~/utils/leadPeriod'
 import { useToast } from '~/composables/useToast'
 import { extractApiErrorMessage } from '~/composables/useStaffAuth'
 import { formatMskDateYmd } from '~~/shared/domain/msk'
@@ -47,109 +49,56 @@ useSeoMeta({
   title: 'Заявки и сертификаты — Re’Me Clinic',
 })
 
-const route = useRoute()
-
-const returnQueue = useLeadQueueReturn()
-const saved =
-  !Object.keys(route.query).length || route.fullPath === returnQueue.value?.sourcePath
-    ? returnQueue.value
-    : null
-returnQueue.value = null
-const mobileFiltersOpen = ref(saved?.filtersOpen ?? false)
-const search = ref(
-  saved?.search ?? (typeof route.query.search === 'string' ? route.query.search : '')
-)
-const debouncedSearch = ref(search.value)
-const campaignId = ref(
-  saved?.campaignId ?? (typeof route.query.campaignId === 'string' ? route.query.campaignId : 'ALL')
-)
-const statusFilter = ref(
-  saved?.status ?? (typeof route.query.status === 'string' ? route.query.status : 'ALL')
-)
-const followUpFilter = ref(
-  saved?.followUp ??
-    (typeof route.query.followUpStatus === 'string' ? route.query.followUpStatus : 'ALL')
-)
-const onlyTgFailed = ref(
-  saved?.onlyTgFailed ?? (route.query.tg === 'failed' || route.query.tgFailed === '1')
-)
-const page = ref(saved?.page ?? 1)
-onBeforeRouteLeave((to) => {
-  if (to.name !== 'admin-leads-opaqueId') return
-  returnQueue.value = {
-    sourcePath: route.fullPath,
-    selectedId: String(to.params.opaqueId),
-    search: search.value,
-    campaignId: campaignId.value,
-    status: statusFilter.value,
-    followUp: followUpFilter.value,
-    onlyTgFailed: onlyTgFailed.value,
-    page: page.value,
-    filtersOpen: mobileFiltersOpen.value,
-    scrollY: window.scrollY,
-  }
-})
-const pageSize = 20
-
-watch(search, (val, _, onCleanup) => {
-  const searchTimer = setTimeout(() => {
-    debouncedSearch.value = val.trim()
-    page.value = 1
-  }, 260)
-  onCleanup(() => clearTimeout(searchTimer))
-})
-
-watch(
-  () => route.query,
-  (q) => {
-    const nextSearch = typeof q.search === 'string' ? q.search : ''
-    if (nextSearch !== search.value) {
-      search.value = nextSearch
-      debouncedSearch.value = nextSearch.trim()
-    }
-    campaignId.value = typeof q.campaignId === 'string' ? q.campaignId : 'ALL'
-    statusFilter.value = typeof q.status === 'string' ? q.status : 'ALL'
-    followUpFilter.value = typeof q.followUpStatus === 'string' ? q.followUpStatus : 'ALL'
-    onlyTgFailed.value = q.tg === 'failed' || q.tgFailed === '1'
-  }
-)
-
-watch([campaignId, statusFilter, followUpFilter, onlyTgFailed], () => {
-  page.value = 1
-})
-
-const campaignOptions = await useCampaignOptions()
-
-const queryParams = computed(() => ({
-  search: debouncedSearch.value || undefined,
-  campaignId: campaignId.value !== 'ALL' ? campaignId.value : undefined,
-  status: statusFilter.value !== 'ALL' ? statusFilter.value : undefined,
-  followUpStatus: followUpFilter.value !== 'ALL' ? followUpFilter.value : undefined,
-  tgFailed: onlyTgFailed.value ? '1' : undefined,
-  page: page.value,
-  pageSize,
-}))
-
 const {
-  data: leadsRes,
-  status: leadsStatus,
-  error: leadsError,
-  refresh: refreshLeads,
-} = await useFetch<LeadsResponse>('/api/admin/leads', {
-  ...useStaffFetchOptions(),
-  method: 'POST',
-  server: false,
-  body: queryParams,
-})
+  saved,
+  invalidLink,
+  mobileFiltersOpen,
+  search,
+  campaignId,
+  status,
+  statusFilter,
+  followUpFilter,
+  visitedOnly,
+  onlyTgFailed,
+  period,
+  page,
+  queryParams,
+  resetFilters,
+  hasPeriod,
+  hasActiveFilters,
+  hiddenFilterCount,
+} = useLeadFilters()
+const eventDate = computed(() => leadDates[period.value.dateBy])
+const validLink = computed(() => !invalidLink.value)
+
+const [
+  campaignOptions,
+  { data: leadsRes, status: leadsStatus, error: leadsError, refresh: refreshLeads },
+] = await Promise.all([
+  useCampaignOptions(),
+  useFetch<LeadsResponse>('/api/admin/leads', {
+    ...useStaffFetchOptions(),
+    method: 'POST',
+    server: false,
+    enabled: validLink,
+    body: queryParams,
+  }),
+])
+
+const campaignLabel = computed(() =>
+  campaignId.value === 'ALL'
+    ? undefined
+    : campaignOptions.value.find((c) => c.value === campaignId.value)?.label
+)
 
 // The client-only search starts idle on the server. Keep its first render identical during hydration.
 const loading = computed(() => leadsStatus.value === 'idle' || leadsStatus.value === 'pending')
 const leads = computed(() => leadsRes.value?.items ?? [])
-const channelLabels = { phone: 'Сайт', ...botLabels }
 function guestLabel(lead: LeadListItemDTO) {
   if (lead.customerName) return lead.customerName
-  if (lead.canonicalPhone || !lead.giftChannel) return lead.phoneFormatted
-  return 'Гость из ' + channelLabels[lead.giftChannel]
+  if (lead.canonicalPhone || !lead.giftChannel || lead.giftChannel === 'phone')
+    return lead.phoneFormatted
+  return 'Гость из ' + botLabels[lead.giftChannel]
 }
 
 // Rows load client-side. Restore only after pagination and filtering have settled.
@@ -196,13 +145,14 @@ const statusOptions = [
 
 const followUpOptions = [
   { value: 'ALL', label: 'Все этапы' },
+  { value: 'OPEN', label: 'Ждут записи' },
   ...FOLLOW_UP_STATUSES.map((value) => ({ value, label: FOLLOW_UP_STATUS_LABELS[value] })),
 ]
 
 const exporting = ref(false)
 const toast = useToast()
 async function exportFile(ext: 'csv' | 'xlsx') {
-  if (exporting.value) return
+  if (exporting.value || invalidLink.value || leadsError.value) return
   exporting.value = true
   try {
     const data = await $fetch<Blob>(`/api/admin/leads/export.${ext}`, {
@@ -230,31 +180,12 @@ async function exportFile(ext: 'csv' | 'xlsx') {
     exporting.value = false
   }
 }
-
-const hasActiveFilters = computed(
-  () =>
-    Boolean(search.value) ||
-    campaignId.value !== 'ALL' ||
-    statusFilter.value !== 'ALL' ||
-    followUpFilter.value !== 'ALL' ||
-    onlyTgFailed.value
-)
-
-function resetFilters() {
-  search.value = ''
-  debouncedSearch.value = ''
-  campaignId.value = 'ALL'
-  statusFilter.value = 'ALL'
-  followUpFilter.value = 'ALL'
-  onlyTgFailed.value = false
-  page.value = 1
-}
 </script>
 
 <template>
   <AdminShell active-section="leads" page-title="Заявки и сертификаты">
     <!-- Filters Toolbar -->
-    <section aria-label="Фильтры заявок" class="mb-2">
+    <section v-if="!invalidLink" aria-label="Фильтры заявок" class="mb-2">
       <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 @work:grid-cols-12 @work:gap-3">
         <UiInput
           ref="searchBox"
@@ -275,6 +206,11 @@ function resetFilters() {
         >
           <SlidersHorizontal aria-hidden="true" class="size-4" />
           <span class="max-sm:sr-only">Фильтры</span>
+          <span
+            v-if="hiddenFilterCount"
+            class="grid size-5 place-items-center rounded-full bg-accent text-caption text-accent-ink max-sm:absolute max-sm:-top-1 max-sm:-right-1"
+            >{{ hiddenFilterCount }}</span
+          >
         </UiButton>
         <div
           id="lead-filters"
@@ -291,9 +227,11 @@ function resetFilters() {
 
           <div class="min-w-0">
             <UiSelect
-              v-model="statusFilter"
+              :model-value="status"
+              :disabled="period.dateBy === 'redeemed'"
               :options="statusOptions"
               aria-label="Фильтр по статусу сертификата"
+              @update:model-value="statusFilter = $event"
             />
           </div>
 
@@ -306,23 +244,39 @@ function resetFilters() {
           </div>
         </div>
       </div>
+      <p
+        v-if="campaignLabel && !mobileFiltersOpen"
+        class="mt-2 wrap-anywhere text-label font-medium @work:hidden"
+      >
+        {{ campaignLabel }}
+      </p>
       <div
-        class="mt-1 flex min-h-target flex-wrap items-center justify-between gap-x-3 text-label text-ink-secondary dense:mt-2 dense:min-h-9"
+        class="mt-2 flex min-h-target flex-wrap items-center gap-x-3 gap-y-1 text-label text-ink-secondary dense:min-h-9"
       >
         <span role="status" class="tabular-nums">
           <template v-if="loading">Загружаем заявки…</template>
           <template v-else-if="!leadsError"
-            >{{ total }} {{ pluralRu(total, 'заявка', 'заявки', 'заявок')
-            }}<span class="@work:hidden"> · МСК</span></template
+            >{{ total }} {{ pluralRu(total, 'заявка', 'заявки', 'заявок') }}</template
           >
         </span>
+        <UiCheckbox v-model="visitedOnly" compact>
+          <span class="text-data" :class="{ 'font-medium text-accent': visitedOnly }">
+            С визитом
+          </span>
+        </UiCheckbox>
+        <div
+          class="ml-auto max-w-full"
+          :class="{ '@max-work:order-last @max-work:w-full': hasPeriod }"
+        >
+          <LeadPeriodPicker v-model="period" />
+        </div>
         <button
           v-if="hasActiveFilters && (leads.length || leadsError)"
           type="button"
-          class="ms-auto min-h-11 font-medium text-accent dense:min-h-9 hover:underline"
+          class="min-h-11 font-medium text-accent dense:min-h-9 hover:underline @max-work:ml-auto"
           @click="resetFilters"
         >
-          Сбросить фильтры
+          Сбросить<span class="@max-work:sr-only"> фильтры</span>
         </button>
         <UiCheckbox v-if="telegramInUse || onlyTgFailed" v-model="onlyTgFailed" compact>
           <span
@@ -335,9 +289,18 @@ function resetFilters() {
       </div>
     </section>
 
-    <!-- Loading Skeleton -->
+    <UiEmptyState
+      v-if="invalidLink"
+      title="Проверьте ссылку на заявки"
+      description="В ссылке указаны неверные даты или несовместимые фильтры."
+    >
+      <template #action>
+        <UiButton variant="secondary" @click="resetFilters">Сбросить фильтры</UiButton>
+      </template>
+    </UiEmptyState>
+
     <div
-      v-if="loading && !leadsRes"
+      v-else-if="loading && !leadsRes"
       class="space-y-2.5 @work:space-y-0 @work:divide-y @work:divide-border @work:bg-surface @work:rounded-card @work:border @work:border-border"
       aria-hidden="true"
     >
@@ -376,7 +339,7 @@ function resetFilters() {
         :description="
           hasActiveFilters
             ? 'Измените поиск или сбросьте фильтры.'
-            : 'Они появятся здесь, как только пациенты примут участие в активной акции.'
+            : 'Они появятся здесь, как только гости примут участие в активной акции.'
         "
       >
         <template v-if="hasActiveFilters" #action>
@@ -388,12 +351,12 @@ function resetFilters() {
     <div v-else ref="queue" :aria-busy="loading" :inert="loading" class="aria-busy:opacity-60">
       <div class="ui-list">
         <div class="lead-grid ui-list-heading hidden py-2.5 @work:grid" aria-hidden="true">
-          <span>Пациент / канал</span>
+          <span>Гость</span>
           <span>Подарок и код</span>
           <span>Акция / источник</span>
           <span>Сертификат</span>
           <span>{{ telegramInUse ? 'Этап / чат клиники' : 'Этап' }}</span>
-          <span class="text-right">Выдан · МСК</span>
+          <span class="text-right">{{ eventDate.column }} · МСК</span>
         </div>
         <ul
           class="grid divide-border @max-2xl:divide-y @2xl:@max-work:grid-cols-2 @2xl:@max-work:gap-px @2xl:@max-work:bg-border @work:divide-y"
@@ -402,7 +365,7 @@ function resetFilters() {
             <NuxtLink
               :to="'/admin/leads/' + lead.opaqueId"
               :data-lead="lead.opaqueId"
-              class="lead-grid grid grid-cols-[minmax(0,1fr)_auto] gap-y-1.5 px-4 py-3.5 wrap-anywhere focus-visible:-outline-offset-2 hover:bg-canvas"
+              class="lead-grid grid grid-cols-[minmax(0,1fr)_auto] gap-y-0.5 px-4 py-2.5 wrap-anywhere focus-visible:-outline-offset-2 hover:bg-canvas"
               :class="{
                 'bg-status-danger-bg/60 shadow-[inset_3px_0_var(--surface-status-danger)]':
                   lead.telegramStatus === 'FAILED',
@@ -410,49 +373,61 @@ function resetFilters() {
             >
               <div>
                 <p class="font-semibold tabular-nums">{{ guestLabel(lead) }}</p>
-                <p class="mt-0.5 text-label text-ink-secondary tabular-nums">
-                  <span v-if="lead.customerName && lead.canonicalPhone" class="block">
-                    {{ lead.phoneFormatted }}
-                  </span>
-                  <template v-if="lead.giftChannel">
-                    {{
-                      !lead.canonicalPhone && !lead.customerName
-                        ? 'Без номера'
-                        : channelLabels[lead.giftChannel]
-                    }}
-                  </template>
-                  <span class="whitespace-nowrap @work:hidden">
-                    {{ lead.giftChannel ? ' · ' : '' }}{{ lead.issuedAtMsk.slice(0, 5) }},
-                    {{ lead.issuedAtMsk.slice(12, 17) }}
-                  </span>
+                <p
+                  v-if="lead.customerName && lead.canonicalPhone"
+                  class="mt-0.5 text-label text-ink-secondary tabular-nums"
+                >
+                  {{ lead.phoneFormatted }}
+                </p>
+                <!-- The site is the usual way in, so only a chat is worth a word in every row. -->
+                <p
+                  v-if="lead.giftChannel && lead.giftChannel !== 'phone'"
+                  class="mt-0.5 hidden text-label text-ink-secondary @work:block"
+                >
+                  {{
+                    !lead.canonicalPhone && !lead.customerName
+                      ? 'Без номера'
+                      : botLabels[lead.giftChannel]
+                  }}
                 </p>
               </div>
               <div class="text-right @max-work:max-w-36 @work:text-left">
                 <p class="font-semibold">{{ lead.prizeNominal }}</p>
-                <p class="mt-0.5 font-mono text-caption text-ink-secondary @work:text-label">
+                <p class="mt-0.5 hidden font-mono text-label text-ink-secondary @work:block">
                   {{ lead.code }}
                 </p>
               </div>
-              <div class="@max-work:col-span-2 @max-work:text-label @max-work:text-ink-secondary">
-                <p>{{ lead.campaignName }}</p>
-                <p class="mt-0.5 text-label text-ink-secondary">
-                  {{
-                    lead.utmSource === 'Не указан'
-                      ? 'Источник не указан'
-                      : placementName(lead.utmSource)
-                  }}
+              <!-- A phone keeps what tells rows apart; the code, the source and the term are in the card. -->
+              <div class="min-w-0 @max-work:flex @max-work:text-label @max-work:text-ink-secondary">
+                <span class="shrink-0 whitespace-pre tabular-nums @work:hidden">{{
+                  (period.dateBy === 'expires'
+                    ? 'до ' + lead.expiresAtMsk.slice(0, 10)
+                    : leadEventTime(lead, period.dateBy).slice(0, 5)) + ' · '
+                }}</span>
+                <p class="truncate" :title="lead.campaignName">{{ lead.campaignName }}</p>
+                <p
+                  v-if="lead.utmSource !== 'Не указан'"
+                  class="mt-0.5 hidden text-label text-ink-secondary @work:block"
+                >
+                  {{ placementName(lead.utmSource) }}
                 </p>
               </div>
-              <div class="text-right @max-work:col-start-2 @max-work:row-start-3 @work:text-left">
+              <div class="@max-work:justify-self-end">
                 <CertificateStatus :status="lead.status" />
                 <p
-                  v-if="lead.status === 'ISSUED'"
-                  class="mt-0.5 text-label text-ink-secondary tabular-nums"
+                  v-if="lead.status === 'ISSUED' && period.dateBy !== 'expires'"
+                  class="mt-0.5 hidden text-label text-ink-secondary tabular-nums @work:block"
                 >
                   до {{ lead.expiresAtMsk.slice(0, 10) }}
                 </p>
               </div>
-              <div class="@max-work:col-start-1 @max-work:row-start-3">
+              <div
+                class="@max-work:col-span-2 @max-work:text-label"
+                :class="{
+                  '@max-work:hidden':
+                    lead.followUpStatus === 'NEW' && lead.telegramStatus !== 'FAILED',
+                }"
+              >
                 <span class="sr-only">Этап работы · </span
                 >{{ FOLLOW_UP_STATUS_LABELS[lead.followUpStatus] }}
                 <p
@@ -463,16 +438,16 @@ function resetFilters() {
                 </p>
                 <p
                   v-else-if="lead.telegramStatus !== 'NONE'"
-                  class="mt-0.5 text-label text-ink-secondary"
+                  class="mt-0.5 hidden text-label text-ink-secondary @work:block"
                 >
                   Чат ·
                   {{ formatTelegramDeliveryStatusRu(lead.telegramStatus).label.toLowerCase() }}
                 </p>
               </div>
               <div class="hidden text-right tabular-nums @work:block">
-                {{ lead.issuedAtMsk.slice(0, 10) }}
+                {{ leadEventTime(lead, period.dateBy).slice(0, 10) }}
                 <p class="mt-0.5 text-label text-ink-secondary">
-                  {{ lead.issuedAtMsk.slice(12, 17) }}
+                  {{ leadEventTime(lead, period.dateBy).slice(12, 17) }}
                 </p>
               </div>
             </NuxtLink>
@@ -482,7 +457,7 @@ function resetFilters() {
 
       <ListPagination v-model="page" :total="total" :total-pages="totalPages" />
     </div>
-    <details class="group mt-5 border-y border-border open:pb-4">
+    <details v-if="!invalidLink && !leadsError" class="group mt-5 border-y border-border open:pb-4">
       <summary class="ui-disclosure text-body font-semibold text-ink dense:text-data">
         Выгрузить заявки для бухгалтерии
         <ChevronDown
@@ -491,8 +466,8 @@ function resetFilters() {
         />
       </summary>
       <p class="mb-3 text-label text-ink-secondary">
-        Все страницы по текущему фильтру. В файле есть персональные данные, тип приза, стоимость и
-        отметка о превышении 4 000 ₽.
+        Все страницы по текущему фильтру. {{ eventDate.label }} · {{ periodDates(period) }} · МСК. В
+        файле есть персональные данные, тип подарка, стоимость и отметка о превышении 4 000 ₽.
       </p>
       <div class="flex flex-wrap gap-2">
         <UiButton variant="secondary" :disabled="exporting" @click="exportFile('csv')">
@@ -515,7 +490,7 @@ function resetFilters() {
 
 @container (min-width: 57.5rem) {
   .lead-grid {
-    grid-template-columns: 1.15fr 1fr 1.7fr 0.9fr 1.1fr 5.75rem;
+    grid-template-columns: 1.15fr 1fr 1.7fr 0.9fr 1.1fr 6.75rem;
     /* Cells of one or two lines share the first line, as a table reads; centring dropped
        the one-line «Этап» half a line below its neighbours. */
     align-items: baseline;

@@ -64,6 +64,8 @@ export default defineNuxtConfig({
     },
     optimizeDeps: {
       include: ['altcha-lib/v1'],
+      // Keep mappings without shipping a second copy of each dependency's sources in dev.
+      rolldownOptions: { output: { sourcemapExcludeSources: true } },
     },
     // Rolldown's timing report only describes this machine's CPU, not a build defect.
     build: { rolldownOptions: { checks: { bundlerTimings: false } } },

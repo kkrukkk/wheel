@@ -8,17 +8,45 @@ import type { WheelSectorDisplay } from '../domain/wheel'
 export type { CampaignStatus, EntitlementStatus, PrizeType }
 
 export const PRESET_IDS = [
-  'brandbook-olive',
-  'warm-travertine',
-  'mineral-fig',
+  'reme-graphite',
+  'powder-rose',
+  'lilac-morning',
+  'blue-lagoon',
   'botanical-sage',
   'warm-terracotta',
+  'cherry-velvet',
+  'mineral-fig',
   'new-year-fir',
+  'midnight-ruby',
+  'sapphire',
+  'amethyst',
+  'malachite',
+  'coffee-amber',
+  'reme-brass',
+  'brandbook-olive',
+  'warm-travertine',
 ] as const
 export type PresetId = (typeof PRESET_IDS)[number]
 
-export const WHEEL_RIM_STYLES = ['architectural', 'sculpted', 'medallion'] as const
+export const WHEEL_RIM_STYLES = [
+  'architectural',
+  'sculpted',
+  'medallion',
+  'notches',
+  'pearls',
+  'brushed',
+  'filigree',
+] as const
 export type WheelRimStyle = (typeof WHEEL_RIM_STYLES)[number]
+
+export const HEADER_STYLES = ['plain', 'deeper', 'tonal', 'button'] as const
+export type HeaderStyle = (typeof HEADER_STYLES)[number]
+export const headerStyleLabels: Record<HeaderStyle, string> = {
+  plain: 'Как фон',
+  deeper: 'Глубже',
+  tonal: 'В тон теме',
+  button: 'В цвет кнопки',
+}
 
 export type PublicScreenState =
   | 'wheel'
@@ -31,15 +59,52 @@ export type PublicScreenState =
   | 'already-participated'
   | 'maintenance'
 
+/**
+ * The colours of one theme, shared by the page, the certificate and the link cover.
+ * Words and actions stand on `deep`, on `paper` or on a photograph washed with `block`.
+ */
+export interface CampaignPalette {
+  /** The wheel's ring and hub and the certificate's stub. */
+  deep: string
+  deepInk: string
+  /** Hairlines on the deep colour and the dividers of the wheel. */
+  line: string
+  /** The light of the theme over its photograph, where the headline, the form and the action are. */
+  block: string
+  ink: string
+  soft: string
+  /** The edge of a white field on that light. */
+  field: string
+  cta: string
+  ctaHover: string
+  ctaInk: string
+  /** The same action on the deep colour. */
+  deepCta: string
+  deepCtaInk: string
+  /** The certificate and every card a guest chooses from. */
+  paper: string
+  paperInk: string
+  paperSoft: string
+  paperLine: string
+  /** The ribbon of an unclaimed gift and the seal of a certificate, drawn on paper. */
+  bow: string
+  seal: string
+}
+
+/** Light, middle, warm and deep. The deep tone marks a single wedge. */
+export type WheelTones = readonly [string, string, string, string]
+
 interface CuratedPreset {
   id: PresetId
   name: string
   subtitle: string
-  tone: 'light' | 'dark'
-  accentColor: string
-  swatches: [string, string, string]
+  palette: CampaignPalette
+  wheel: WheelTones
+  /** The stock of the envelope and the scratch card. */
+  envelope: string
   rimStyle: WheelRimStyle
-  wedgePalette: string[]
+  /** Not offered for new campaigns. Published pages, certificates and covers keep rendering. */
+  retired?: boolean
 }
 
 export type CampaignSectorView = WheelSectorDisplay & {
@@ -81,8 +146,9 @@ export interface CampaignViewModel {
   showCountdown: boolean
   exhaustedMode: 'MARK_DEPLETED' | 'AUTO_HIDE'
   presetId: PresetId
+  headerStyle: HeaderStyle
   rimStyle: WheelRimStyle
-  textMode?: 'auto' | 'tangential' | 'radial'
+  textMode?: import('../domain/wheel').WheelTextMode
   giftMethod?: import('../domain/gift-delivery').GiftMethod
   availableBots?: import('../domain/gift-delivery').BotChannel[]
   botPhoneRequired?: boolean
@@ -105,7 +171,6 @@ export interface CampaignViewModel {
   sqnsBookingUrl: string
   showLogo: boolean
   backgroundImagePath?: string | null
-  backgroundOverlay?: boolean
   logoImagePath?: string | null
   pdnConsentUrl?: string
   previewDocuments?: { pdn: string; rules: string }
@@ -116,201 +181,499 @@ export interface CampaignViewModel {
   formFields: CampaignFormFieldView[]
 }
 
+/** On dark pages the same light action works on both the page and the ticket stub. */
+function darkPalette(
+  colors: Omit<CampaignPalette, 'deepInk' | 'deepCta' | 'deepCtaInk' | 'field' | 'paperInk'>
+): CampaignPalette {
+  return {
+    ...colors,
+    deepInk: colors.ink,
+    deepCta: colors.cta,
+    deepCtaInk: colors.ctaInk,
+    field: colors.line,
+    paperInk: colors.ctaInk,
+  }
+}
+
 export const CURATED_PRESETS: CuratedPreset[] = [
   {
-    id: 'brandbook-olive',
-    name: 'Архитектура Re’Me',
-    subtitle: 'Тёплый фарфор, известняк и шёлк шампань',
-    tone: 'light',
-    accentColor: '#1D3C32',
-    swatches: ['#F6F3EC', '#EDE2CA', '#24473B'],
+    id: 'reme-graphite',
+    name: 'Графит и золото',
+    subtitle: 'Белый мрамор, золотые жилы и мягкий графит',
     rimStyle: 'architectural',
-    wedgePalette: ['#FAF7F0', '#24473B', '#EDE2CA', '#24473B', '#FAF7F0', '#24473B'],
+    palette: {
+      deep: '#303033',
+      deepInk: '#FBF9F5',
+      line: '#CFB377',
+      block: '#F4F3F1',
+      ink: '#232326',
+      soft: '#525156',
+      field: '#85817A',
+      cta: '#303033',
+      ctaHover: '#47474C',
+      ctaInk: '#FBF9F5',
+      deepCta: '#E2CC97',
+      deepCtaInk: '#232326',
+      paper: '#FFFFFF',
+      paperInk: '#232326',
+      paperSoft: '#5A595E',
+      paperLine: '#DEDBD3',
+      bow: '#B8954F',
+      seal: '#A2824A',
+    },
+    wheel: ['#FFFFFF', '#E8E6E2', '#D3B97F', '#303033'],
+    envelope: '#4A4A50',
   },
   {
-    id: 'warm-travertine',
-    name: 'Тёплый травертин',
-    subtitle: 'Римский травертин, песчаник и тёмная бронза',
-    tone: 'light',
-    accentColor: '#5A4C33',
-    swatches: ['#F2EBE0', '#6E5C40', '#E2D6C0'],
+    id: 'powder-rose',
+    name: 'Пудровая роза',
+    retired: true,
+    subtitle: 'Розовая магнолия, атласный шёлк и глубокая роза',
+    rimStyle: 'architectural',
+    palette: {
+      deep: '#8E3F58',
+      deepInk: '#FFF6F5',
+      line: '#EBC3C6',
+      block: '#FBE9EB',
+      ink: '#3A1824',
+      soft: '#6E3F4E',
+      field: '#AD6C7F',
+      cta: '#8E3F58',
+      ctaHover: '#A24F69',
+      ctaInk: '#FFF6F5',
+      deepCta: '#FBE0E1',
+      deepCtaInk: '#3A1824',
+      paper: '#FFFBFA',
+      paperInk: '#3A1824',
+      paperSoft: '#754655',
+      paperLine: '#ECCFD4',
+      bow: '#CF8699',
+      seal: '#B4687F',
+    },
+    wheel: ['#FFFAF9', '#F8DFE2', '#E2A6B3', '#8E3F58'],
+    envelope: '#E2A6B3',
+  },
+  {
+    id: 'lilac-morning',
+    name: 'Лавандовое утро',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    retired: true,
+    rimStyle: 'architectural',
+    palette: {
+      deep: '#574173',
+      deepInk: '#FAF6FF',
+      line: '#DCC894',
+      block: '#F3EDF9',
+      ink: '#271C38',
+      soft: '#584A70',
+      field: '#8571A3',
+      cta: '#574173',
+      ctaHover: '#6A5389',
+      ctaInk: '#FAF6FF',
+      deepCta: '#F0E4C4',
+      deepCtaInk: '#271C38',
+      paper: '#FFFDFF',
+      paperInk: '#271C38',
+      paperSoft: '#5F5175',
+      paperLine: '#DDD0EA',
+      bow: '#A587C6',
+      seal: '#876BA8',
+    },
+    wheel: ['#FEFCFF', '#E9DFF4', '#C3ACDD', '#574173'],
+    envelope: '#C3ACDD',
+  },
+  {
+    id: 'blue-lagoon',
+    name: 'Голубая лагуна',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    retired: true,
+    rimStyle: 'architectural',
+    palette: {
+      deep: '#234C66',
+      deepInk: '#F4FAFD',
+      line: '#DCC894',
+      block: '#E9F3F8',
+      ink: '#12293A',
+      soft: '#3A586A',
+      field: '#5A7F94',
+      cta: '#234C66',
+      ctaHover: '#2F5F7D',
+      ctaInk: '#F4FAFD',
+      deepCta: '#F1E4BE',
+      deepCtaInk: '#12293A',
+      paper: '#FDFEFF',
+      paperInk: '#12293A',
+      paperSoft: '#4A6577',
+      paperLine: '#C9DDE8',
+      bow: '#6C9FBC',
+      seal: '#50819D',
+    },
+    wheel: ['#FCFEFF', '#DCEBF3', '#A4C7DB', '#234C66'],
+    envelope: '#A4C7DB',
+  },
+  {
+    id: 'reme-brass',
+    name: 'Светлое золото',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    rimStyle: 'architectural',
+    retired: true,
+    palette: {
+      deep: '#CDB780',
+      deepInk: '#24211C',
+      line: '#24211C',
+      block: '#F9F1DF',
+      ink: '#26231F',
+      soft: '#57513F',
+      field: '#8A7A55',
+      cta: '#24211C',
+      ctaHover: '#3A352C',
+      ctaInk: '#FFFDF8',
+      deepCta: '#24211C',
+      deepCtaInk: '#FFFDF8',
+      paper: '#FFFDF8',
+      paperInk: '#26231F',
+      paperSoft: '#5B564B',
+      paperLine: '#DCD0AE',
+      bow: '#8F7140',
+      seal: '#9C7D48',
+    },
+    wheel: ['#FFFDF8', '#EFE5CC', '#CDB780', '#34322E'],
+    envelope: '#34322E',
+  },
+  {
+    id: 'botanical-sage',
+    name: 'Утренний сад',
+    retired: true,
+    subtitle: 'Молодая зелень, папоротник и солнечный свет',
+    rimStyle: 'architectural',
+    palette: {
+      deep: '#1D4A37',
+      deepInk: '#F8FBF2',
+      line: '#DCCB8E',
+      block: '#EBF4E3',
+      ink: '#14261D',
+      soft: '#3D5446',
+      field: '#6B8A70',
+      cta: '#1D4A37',
+      ctaHover: '#2A6049',
+      ctaInk: '#F8FBF2',
+      deepCta: '#EADFA6',
+      deepCtaInk: '#14261D',
+      paper: '#FEFFFB',
+      paperInk: '#14261D',
+      paperSoft: '#49604F',
+      paperLine: '#CFDFC8',
+      bow: '#7FA573',
+      seal: '#5E8560',
+    },
+    wheel: ['#FEFFFB', '#DDEBD2', '#A8C795', '#1D4A37'],
+    envelope: '#A8C795',
+  },
+  {
+    id: 'warm-terracotta',
+    name: 'Коралловый мак',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    retired: true,
+    rimStyle: 'architectural',
+    palette: {
+      deep: '#A8402F',
+      deepInk: '#FFF7F2',
+      line: '#F4CDB8',
+      block: '#FDE9E2',
+      ink: '#41180F',
+      soft: '#7A4033',
+      field: '#BC6E5B',
+      cta: '#A8402F',
+      ctaHover: '#BD5140',
+      ctaInk: '#FFF7F2',
+      deepCta: '#FFE3D3',
+      deepCtaInk: '#41180F',
+      paper: '#FFFBF8',
+      paperInk: '#41180F',
+      paperSoft: '#80493B',
+      paperLine: '#F0CFC2',
+      bow: '#E07F66',
+      seal: '#C4674F',
+    },
+    wheel: ['#FFFBF8', '#FBDDD0', '#F0A58E', '#A8402F'],
+    envelope: '#F0A58E',
+  },
+  {
+    id: 'cherry-velvet',
+    name: 'Тёмная вишня',
+    subtitle: 'Вишнёвый бархат, орхидея и светлое золото',
     rimStyle: 'sculpted',
-    wedgePalette: ['#FAF6EE', '#6E5C40', '#E2D6C0', '#FAF6EE', '#6E5C40', '#E2D6C0'],
+    palette: {
+      deep: '#4E0F1E',
+      deepInk: '#FFF1EC',
+      line: '#E0BE8A',
+      block: '#33060F',
+      ink: '#FCEBE5',
+      soft: '#E6C6C4',
+      field: '#D9A9A0',
+      cta: '#F0D3B4',
+      ctaHover: '#F8E3CB',
+      ctaInk: '#3A0A14',
+      deepCta: '#F0D3B4',
+      deepCtaInk: '#3A0A14',
+      paper: '#FFF9F6',
+      paperInk: '#3A0A14',
+      paperSoft: '#74414B',
+      paperLine: '#E9CFC8',
+      bow: '#B0304A',
+      seal: '#A8506A',
+    },
+    wheel: ['#FFF9F6', '#F3D9D0', '#B23A50', '#4E0F1E'],
+    envelope: '#8E2238',
   },
   {
     id: 'mineral-fig',
     name: 'Обсидиан и шампань',
-    subtitle: 'Ночной обсидиан, античная латунь и дымчатый кварц',
-    tone: 'dark',
-    accentColor: '#D2BA80',
-    swatches: ['#1D1915', '#C8AE73', '#ECE3D3'],
-    rimStyle: 'medallion',
-    wedgePalette: ['#ECE3D3', '#5A4B37', '#C8AE73', '#ECE3D3', '#5A4B37', '#C8AE73'],
-  },
-  {
-    id: 'botanical-sage',
-    name: 'Ботанический шалфей',
-    subtitle: 'Серебристый шалфей, гербарий и минеральная бумага',
-    tone: 'light',
-    accentColor: '#394F3E',
-    swatches: ['#F2F4EE', '#465B4B', '#DFE5D8'],
-    rimStyle: 'architectural',
-    wedgePalette: ['#FAFBF8', '#465B4B', '#DFE5D8', '#FAFBF8', '#465B4B', '#DFE5D8'],
-  },
-  {
-    id: 'warm-terracotta',
-    name: 'Тёплая глина',
-    subtitle: 'Матовая терракота, керамика и солнечный лён',
-    tone: 'light',
-    accentColor: '#7E4332',
-    swatches: ['#F7F1EB', '#854B38', '#E7D5C4'],
+    subtitle: 'Чёрный атлас и шампань',
     rimStyle: 'sculpted',
-    wedgePalette: ['#FBF6F1', '#854B38', '#E7D5C4', '#FBF6F1', '#854B38', '#E7D5C4'],
+    palette: {
+      deep: '#17130F',
+      deepInk: '#F3E6C9',
+      line: '#D9BE84',
+      block: '#1B1510',
+      ink: '#F3E6C9',
+      soft: '#D3C5A7',
+      field: '#D9BE84',
+      cta: '#D9BE84',
+      ctaHover: '#E8D3A4',
+      ctaInk: '#1D1712',
+      deepCta: '#D9BE84',
+      deepCtaInk: '#1D1712',
+      paper: '#F6ECD6',
+      paperInk: '#1D1712',
+      paperSoft: '#574B38',
+      paperLine: '#D8C49B',
+      bow: '#9E814D',
+      seal: '#A07F45',
+    },
+    wheel: ['#2C251D', '#3B3226', '#D9BE84', '#F3E6C9'],
+    envelope: '#54432B',
   },
   {
     id: 'new-year-fir',
     name: 'Новогодняя хвоя',
-    subtitle: 'Тёмная ель, клюква и матовое золото',
-    tone: 'dark',
-    accentColor: '#E3CA91',
-    swatches: ['#12352C', '#843D4C', '#E3CA91'],
-    rimStyle: 'medallion',
-    wedgePalette: ['#FCF9EF', '#274B3E', '#F1E3C4', '#843D4C', '#FCF9EF', '#274B3E'],
+    subtitle: 'Тёмная ель, клюква и праздничное золото',
+    rimStyle: 'sculpted',
+    palette: {
+      deep: '#143B31',
+      deepInk: '#FBF6EA',
+      line: '#D9C48F',
+      block: '#0D2C24',
+      ink: '#FBF6EA',
+      soft: '#D3DFD2',
+      field: '#D9C48F',
+      cta: '#E3CA91',
+      ctaHover: '#F2DFAE',
+      ctaInk: '#132D25',
+      deepCta: '#E3CA91',
+      deepCtaInk: '#132D25',
+      paper: '#FFFBF0',
+      paperInk: '#16302A',
+      paperSoft: '#4A5A50',
+      paperLine: '#DDCFAA',
+      bow: '#A3293A',
+      seal: '#A57839',
+    },
+    wheel: ['#FFFBF0', '#EFDDB4', '#8E3446', '#1E4A3D'],
+    envelope: '#6E2333',
+  },
+  {
+    id: 'midnight-ruby',
+    name: 'Ночной рубин',
+    subtitle: 'Почти чёрное бордо, алый шёлк и розовое золото',
+    rimStyle: 'filigree',
+    palette: darkPalette({
+      deep: '#460B19',
+      line: '#E5B494',
+      block: '#1A050D',
+      ink: '#FFF1E6',
+      soft: '#EDCDC9',
+      cta: '#F3C9AF',
+      ctaHover: '#FFE0CB',
+      ctaInk: '#300810',
+      paper: '#FFF7F3',
+      paperSoft: '#70404C',
+      paperLine: '#E5C6BE',
+      bow: '#8F0D27',
+      seal: '#AA6350',
+    }),
+    wheel: ['#360813', '#711126', '#A12339', '#F5D5B9'],
+    envelope: '#7A0E26',
+  },
+  {
+    id: 'sapphire',
+    name: 'Сапфировая ночь',
+    subtitle: 'Ночной синий и холодное серебро',
+    rimStyle: 'notches',
+    palette: darkPalette({
+      deep: '#142F59',
+      line: '#BED4EB',
+      block: '#080F24',
+      ink: '#F0F6FF',
+      soft: '#C5D7ED',
+      cta: '#C6E1FF',
+      ctaHover: '#DFEFFF',
+      ctaInk: '#0D1C3A',
+      paper: '#F8FAFF',
+      paperSoft: '#415575',
+      paperLine: '#CCD6E9',
+      bow: '#355DA2',
+      seal: '#6381AB',
+    }),
+    wheel: ['#F2F7FF', '#B2CCEA', '#395B92', '#152A50'],
+    envelope: '#284981',
+  },
+  {
+    id: 'amethyst',
+    name: 'Аметист',
+    subtitle: 'Ежевика, лиловая дымка и перламутр',
+    rimStyle: 'pearls',
+    palette: darkPalette({
+      deep: '#432046',
+      line: '#E4BEDB',
+      block: '#1D0F26',
+      ink: '#FFF3FE',
+      soft: '#E4CEE7',
+      cta: '#F1CBE6',
+      ctaHover: '#FBE2F4',
+      ctaInk: '#311231',
+      paper: '#FFF9FE',
+      paperSoft: '#67466A',
+      paperLine: '#E4CEE3',
+      bow: '#864C89',
+      seal: '#A2638E',
+    }),
+    wheel: ['#FFF5FE', '#EAD1EA', '#BE91C4', '#572659'],
+    envelope: '#794879',
+  },
+  {
+    id: 'malachite',
+    name: 'Малахит',
+    subtitle: 'Холодный изумруд и мягкий свет латуни',
+    rimStyle: 'brushed',
+    palette: darkPalette({
+      deep: '#07433F',
+      line: '#E4CD91',
+      block: '#041F22',
+      ink: '#F2FFF8',
+      soft: '#C9E5DA',
+      cta: '#AAE4CC',
+      ctaHover: '#C7F2E0',
+      ctaInk: '#042625',
+      paper: '#FAFFF9',
+      paperSoft: '#355F58',
+      paperLine: '#C8DFD6',
+      bow: '#147263',
+      seal: '#97733A',
+    }),
+    wheel: ['#0D3739', '#176259', '#9FD5BD', '#F9E7C3'],
+    envelope: '#116658',
+  },
+  {
+    id: 'coffee-amber',
+    name: 'Кофе и янтарь',
+    subtitle: 'Тёмный шоколад, карамель и тёплая медь',
+    rimStyle: 'brushed',
+    palette: darkPalette({
+      deep: '#50291C',
+      line: '#E7B073',
+      block: '#24120D',
+      ink: '#FFF2E0',
+      soft: '#EDD6BF',
+      cta: '#F6C389',
+      ctaHover: '#FFD8AC',
+      ctaInk: '#30180F',
+      paper: '#FFF9F0',
+      paperSoft: '#6B4838',
+      paperLine: '#EAD3C2',
+      bow: '#AF6134',
+      seal: '#A86937',
+    }),
+    wheel: ['#FFF1DB', '#E1AB76', '#8D4931', '#422016'],
+    envelope: '#995132',
+  },
+  {
+    id: 'brandbook-olive',
+    name: 'Архитектура Re’Me',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    rimStyle: 'architectural',
+    retired: true,
+    palette: {
+      deep: '#1D3C32',
+      deepInk: '#FBF6EA',
+      line: '#D5C5A7',
+      block: '#F6F3EC',
+      ink: '#1D221F',
+      soft: '#464C47',
+      field: '#766E60',
+      cta: '#1D3C32',
+      ctaHover: '#132922',
+      ctaInk: '#FFFFFF',
+      deepCta: '#EEDCB3',
+      deepCtaInk: '#18362D',
+      paper: '#FCFAF5',
+      paperInk: '#18362D',
+      paperSoft: '#464C47',
+      paperLine: '#D5C5A7',
+      bow: '#8A734B',
+      seal: '#9C7D48',
+    },
+    wheel: ['#FFFDF8', '#E8DEC4', '#C9B27B', '#1D3C32'],
+    envelope: '#204035',
+  },
+  {
+    id: 'warm-travertine',
+    name: 'Тёплый травертин',
+    subtitle: 'Прежняя тема, для новых акций не предлагается',
+    rimStyle: 'architectural',
+    retired: true,
+    palette: {
+      deep: '#5A4C33',
+      deepInk: '#FBF6EA',
+      line: '#D2C1A4',
+      block: '#F2EBE0',
+      ink: '#2E251B',
+      soft: '#4C4032',
+      field: '#766E60',
+      cta: '#5A4C33',
+      ctaHover: '#473B27',
+      ctaInk: '#FFFFFF',
+      deepCta: '#EFD8AC',
+      deepCtaInk: '#352A1D',
+      paper: '#FAF6EE',
+      paperInk: '#352A1D',
+      paperSoft: '#4C4032',
+      paperLine: '#D2C1A4',
+      bow: '#8A7048',
+      seal: '#987A49',
+    },
+    wheel: ['#FDF9F1', '#E9DDC5', '#C4A878', '#5A4C33'],
+    envelope: '#5E4D36',
   },
 ]
 
-interface CertificatePalette {
-  paperStart: string
-  paperMid: string
-  paperEnd: string
-  sealStart: string
-  sealMid: string
-  sealEnd: string
-  border: string
-  ink: string
-  mutedInk: string
-  stubBg: string
-  stubLabelInk: string
-  stubCodeInk: string
-  stubRuleInk: string
-  notchBg: string
-}
-
-export const PRESET_CERTIFICATE_PALETTES: Record<PresetId, CertificatePalette> = {
-  'brandbook-olive': {
-    paperStart: '#F2EDE3',
-    paperMid: '#FCFAF5',
-    paperEnd: '#EAE1CF',
-    sealStart: '#7C623D',
-    sealMid: '#C0A671',
-    sealEnd: '#7B603A',
-    border: '#C8B899',
-    ink: '#18362D',
-    mutedInk: '#464C47',
-    stubBg: '#1B3B31',
-    stubLabelInk: '#EEDCB3',
-    stubCodeInk: '#FCF9F2',
-    stubRuleInk: '#DECAA2',
-    notchBg: '#F6F3EC',
-  },
-  'warm-travertine': {
-    paperStart: '#ECE3D4',
-    paperMid: '#FAF6EE',
-    paperEnd: '#E3D5BE',
-    sealStart: '#7E6139',
-    sealMid: '#BEA26D',
-    sealEnd: '#795B34',
-    border: '#C0AE8E',
-    ink: '#352A1D',
-    mutedInk: '#4C4032',
-    stubBg: '#4C3F2B',
-    stubLabelInk: '#EFD8AC',
-    stubCodeInk: '#FCF7EE',
-    stubRuleInk: '#DAC59C',
-    notchBg: '#F2EBE0',
-  },
-  'mineral-fig': {
-    paperStart: '#EDE5D7',
-    paperMid: '#FAF6EF',
-    paperEnd: '#E2D6C2',
-    sealStart: '#7B5F36',
-    sealMid: '#C8AE73',
-    sealEnd: '#7A5E35',
-    border: '#C4AD7F',
-    ink: '#211C17',
-    mutedInk: '#4A4136',
-    stubBg: '#231E19',
-    stubLabelInk: '#DEC790',
-    stubCodeInk: '#FAF5EB',
-    stubRuleInk: '#C9B282',
-    notchBg: '#1D1915',
-  },
-  'botanical-sage': {
-    paperStart: '#EAECE5',
-    paperMid: '#FAFBF7',
-    paperEnd: '#DFE4D7',
-    sealStart: '#5E6C56',
-    sealMid: '#9EA891',
-    sealEnd: '#5A6752',
-    border: '#BDC4B3',
-    ink: '#233226',
-    mutedInk: '#445044',
-    stubBg: '#324637',
-    stubLabelInk: '#E3EAD7',
-    stubCodeInk: '#F7FAF3',
-    stubRuleInk: '#C5CEB8',
-    notchBg: '#F2F4EE',
-  },
-  'warm-terracotta': {
-    paperStart: '#F1E6DC',
-    paperMid: '#FBF7F2',
-    paperEnd: '#E7D5C6',
-    sealStart: '#8B513E',
-    sealMid: '#C8927B',
-    sealEnd: '#854B38',
-    border: '#C9AA98',
-    ink: '#3C2720',
-    mutedInk: '#5E493F',
-    stubBg: '#633C30',
-    stubLabelInk: '#F4D5BD',
-    stubCodeInk: '#FDF6F0',
-    stubRuleInk: '#DFBFA8',
-    notchBg: '#F7F1EB',
-  },
-  'new-year-fir': {
-    paperStart: '#F0E8DC',
-    paperMid: '#FBF8F0',
-    paperEnd: '#E9DDC6',
-    sealStart: '#846037',
-    sealMid: '#C4A569',
-    sealEnd: '#85653C',
-    border: '#BDA47B',
-    ink: '#183D33',
-    mutedInk: '#484338',
-    stubBg: '#1A4236',
-    stubLabelInk: '#EED298',
-    stubCodeInk: '#FFFDF8',
-    stubRuleInk: '#E6D6B9',
-    notchBg: '#12352C',
-  },
+/** What the editor offers: every current theme, plus the retired one a campaign already uses. */
+export function availablePresets(current?: string) {
+  return CURATED_PRESETS.filter((preset) => !preset.retired || preset.id === current)
 }
 
 export const BRAND_SAFE_SWATCHES = [
-  { hex: '#FFFFFF', name: 'Белый' },
   { hex: '#FAF7F2', name: 'Алебастр' },
   { hex: '#E9E2D2', name: 'Известняк' },
-  { hex: '#E8DFCF', name: 'Тёплый шёлк' },
   { hex: '#D2C6A8', name: 'Песочный камень' },
   { hex: '#CFB87C', name: 'Матовое шампанское' },
   { hex: '#7B6F4B', name: 'Оливковая бронза' },
-  { hex: '#6E5E45', name: 'Бронзовая умбра' },
   { hex: '#5A5037', name: 'Глубокая олива' },
   { hex: '#43392E', name: 'Эспрессо' },
-  { hex: '#2B2622', name: 'Графит' },
   { hex: '#4E5D4B', name: 'Шалфей' },
 ]
 
-export function getPresetById(id: string): CuratedPreset {
+export function getPresetById(id: string | null | undefined): CuratedPreset {
   return CURATED_PRESETS.find((p) => p.id === id) ?? CURATED_PRESETS[0]!
 }
 

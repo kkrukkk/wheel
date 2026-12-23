@@ -10,13 +10,7 @@ import {
 } from './msk'
 import { lowerFirst } from './field-errors'
 import { isSafeHttpUrl, isSqnsUrl } from './sqns'
-import {
-  maxPhoneLabelChars,
-  measurePhoneWedgeLabel,
-  resolveVisibleWheelSectors,
-  resolveWheelTextMode,
-  wheelPointerPosition,
-} from './wheel'
+import { crampedLabels, resolveVisibleWheelSectors } from './wheel'
 import {
   campaignEditorPayloadSchema,
   LEGAL_DOCUMENTS,
@@ -234,7 +228,7 @@ export function validateCampaignConfig(
       code: 'DUPLICATE_SECTOR_ID',
       tab: 'sectors',
       severity: 'blocker',
-      message: 'В списке дважды указан один и тот же приз.',
+      message: 'В списке дважды указан один и тот же подарок.',
     })
   }
 
@@ -371,14 +365,14 @@ export function validateCampaignConfig(
       code: 'INVALID_SECTOR_COUNT',
       tab: 'sectors',
       severity: 'blocker',
-      message: 'В акции должно быть от 2 до 12 активных призов.',
+      message: 'В акции должно быть от 2 до 12 активных подарков.',
     })
   } else if (activeSectors.length > 8) {
     warnings.push({
       code: 'MANY_SECTORS',
       tab: 'sectors',
       severity: 'warning',
-      message: 'На телефоне лучше читаются 6–8 призов. Проверьте подписи на экране 360×640.',
+      message: 'На телефоне лучше читаются 6–8 подарков. Проверьте подписи на экране 360×640.',
     })
   }
 
@@ -392,7 +386,7 @@ export function validateCampaignConfig(
       severity: 'blocker',
       field,
       sectorIndex,
-      message: `Приз «${sec.shortLabel}»: ${lowerFirst(text)}`,
+      message: `Подарок «${sec.shortLabel}»: ${lowerFirst(text)}`,
       fieldMessage: text,
     })
     const existingIssued =
@@ -540,7 +534,7 @@ export function validateCampaignConfig(
         code: 'LOW_SECTOR_CONTRAST',
         tab: 'sectors',
         severity: 'warning',
-        message: `Приз «${sec.shortLabel}»: контрастность текста ${contrast.ratio}:1 ниже WCAG AA (4.5:1).`,
+        message: `Подарок «${sec.shortLabel}»: контрастность текста ${contrast.ratio}:1 ниже WCAG AA (4.5:1).`,
       })
     }
   }
@@ -554,13 +548,14 @@ export function validateCampaignConfig(
           code: 'CANNOT_DELETE_ISSUED_SECTOR',
           tab: 'sectors',
           severity: 'blocker',
-          message: 'Нельзя удалить приз, по которому уже выданы сертификаты: уберите его в архив.',
+          message:
+            'Нельзя удалить подарок, по которому уже выданы сертификаты: уберите его в архив.',
         })
       }
     }
   }
 
-  // Prize names a 360px phone wheel can only show small or cut. One warning names them all.
+  // Prize names a 360px phone wheel can only show small. One warning names them all.
   // Measure the visible wheel patients actually see (e.g. AUTO_HIDE hides depleted sectors).
   const visibleWheelSectors = resolveVisibleWheelSectors(
     activeSectors.map((sec, idx) => ({
@@ -582,34 +577,16 @@ export function validateCampaignConfig(
     visibleWheelSectors.length >= 2 &&
     visibleWheelSectors.length <= 12
   ) {
-    const pointerPosition = wheelPointerPosition()
-    // Measured in the layout the wheel will really use, including the admin's own choice.
-    const textMode = resolveWheelTextMode({
-      labels: visibleWheelSectors.map((sec) => sec.shortLabel),
-      textMode: payload.appearance.textMode,
-      pointerPosition,
-    })
-    // Only names that shortening would help: a size set by the wheel itself is not the admin's.
-    const cramped = visibleWheelSectors.filter(
-      (sec) =>
-        measurePhoneWedgeLabel({
-          label: sec.shortLabel,
-          sliceCount: visibleWheelSectors.length,
-          pointerPosition,
-          textMode,
-        }).cramped
-    )
+    const cramped = crampedLabels(visibleWheelSectors, payload.appearance.textMode)
     if (cramped.length) {
       const names = cramped.map((sec) => `«${sec.shortLabel}»`).join(', ')
-      const limit = maxPhoneLabelChars(visibleWheelSectors.length, pointerPosition, textMode)
       warnings.push({
         code: 'WHEEL_LABEL_CRAMPED',
         tab: 'sectors',
         severity: 'warning',
         message:
-          cramped.length === 1
-            ? `Надпись ${names} на узком экране может замениться номером. При ${visibleWheelSectors.length} призах помещается около ${limit} знаков в слове.`
-            : `Надписи ${names} на узком экране могут замениться номерами. При ${visibleWheelSectors.length} призах помещается около ${limit} знаков в слове.`,
+          (cramped.length === 1 ? `Надпись ${names} на телефоне` : `Надписи ${names} на телефоне`) +
+          ' выйдет мелкой. Сократите её, а полное название оставьте в описании подарка.',
       })
     }
   }
@@ -620,7 +597,7 @@ export function validateCampaignConfig(
       code: 'NO_ELIGIBLE_SECTORS',
       tab: 'sectors',
       severity: 'blocker',
-      message: 'В акции нет ни одного доступного приза с весом больше нуля и остатком.',
+      message: 'В акции нет ни одного доступного подарка с весом больше нуля и остатком.',
     })
   }
 
@@ -631,7 +608,7 @@ export function validateCampaignConfig(
       tab: 'sectors',
       severity: 'blocker',
       message:
-        'Чтобы подарок получал каждый участник, оставьте хотя бы один приз без лимита и с весом от 1.',
+        'Чтобы подарок получал каждый гость, оставьте хотя бы один из них без лимита и с весом от 1.',
     })
   }
 
@@ -643,7 +620,7 @@ export function validateCampaignConfig(
         code: 'PHONE_FIELD_REQUIRED',
         tab: 'form',
         severity: 'blocker',
-        message: 'Поле «Номер телефона» обязательно и не может быть отключено.',
+        message: 'Поле с телефоном обязательно и не может быть отключено.',
       })
     }
     const visitIndex = payload.form.fields.findIndex((field) => field.key === 'visit_type')
@@ -695,6 +672,21 @@ export function validateCampaignConfig(
       severity: 'blocker',
       message: `Укажите полную ссылку на ${legalUrlLabels[badLegalUrl]}, начиная с https://.`,
       fieldMessage: 'Укажите полную ссылку, начиная с https://.',
+    })
+  }
+  // With the form first a guest leaves the phone number before the ticket shows a minimum bill.
+  if (
+    !payload.legal.rulesUrl &&
+    !payload.legal.rulesSummaryText?.trim() &&
+    activeSectors.some((sec) => sec.minCheckRub)
+  ) {
+    warnings.push({
+      code: 'MIN_CHECK_NOT_ANNOUNCED',
+      tab: 'result',
+      field: 'legal.rulesSummaryText',
+      severity: 'warning',
+      message:
+        'У подарков есть минимальный чек, а гость узнает о нём только после розыгрыша. Напишите об этом в условиях акции.',
     })
   }
   if (payload.legal.rulesUrl && !isSafeHttpUrl(payload.legal.rulesUrl)) {

@@ -1,8 +1,8 @@
 @import 'tailwindcss';
 @import './fonts.css';
 @import './tokens.css';
-@import './campaign-frame.css';
-@import './ticket.css';
+@import './campaign.css';
+@import './campaign-motion.css';
 
 /*
  * Control scale: 44px by default (touch, narrow, tablet). `dense:` drops to 36px only
@@ -97,21 +97,9 @@ select.ui-select::picker-icon {
   display: none;
 }
 
-/* Signature Geologica architectural display setting (faithful to Re'Me sans-serif brandbook) */
 .reme-display {
   font-family: var(--font-family-display);
-  font-variation-settings:
-    'wght' 380,
-    'CRSV' 0,
-    'SHRP' 0;
-}
-
-/* On the patient pages display type is one light step: hero, nominal and status titles alike. */
-[data-surface='campaign'] .reme-display {
-  font-variation-settings:
-    'wght' 290,
-    'CRSV' 0,
-    'SHRP' 0;
+  font-weight: 400;
 }
 
 /* Components, so utilities on the element (w-full, px-4) still win. */
@@ -198,205 +186,6 @@ select.ui-select::picker-icon {
     &:is([aria-invalid='true'], [data-invalid]) {
       border-color: var(--surface-status-danger);
       outline-color: var(--surface-status-danger);
-    }
-  }
-
-  /* In a Tilda frame the parent owns the safe area. Keep the full-bleed paper on standalone pages. */
-  html[data-surface='campaign'] [data-surface='campaign'].min-h-dvh {
-    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-    --campaign-viewport-height: calc(
-      100svh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
-    );
-  }
-
-  .campaign-header {
-    background-color: var(--cmp-header-bg);
-  }
-
-  .campaign-header:has(.holiday-wordmark) {
-    --cmp-header-bg: var(--cmp-canvas);
-    --cmp-header-ink: var(--cmp-ink);
-  }
-
-  @container (width < 34rem) {
-    [data-portrait]:not([data-preset='new-year-fir']) .campaign-header {
-      background-color: color-mix(in srgb, var(--cmp-header-bg) 78%, transparent);
-    }
-  }
-
-  /* Extend the header through the safe area without shifting its contents. */
-  html[data-surface='campaign'] .min-h-dvh > .campaign-header {
-    margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * env(safe-area-inset-right)) 0
-      calc(-1 * env(safe-area-inset-left));
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  }
-
-  .campaign-header-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    max-inline-size: var(--cmp-content-width);
-    min-block-size: 3.5rem;
-    margin-inline: auto;
-    padding-inline: var(--cmp-gutter);
-  }
-
-  @container (min-width: 48rem) {
-    .campaign-header-inner {
-      min-block-size: 4.5rem;
-    }
-  }
-
-  /*
-   * A single shape for drawing, choosing a gift and booking. Only the main action has a fill.
-   */
-  .campaign-cta {
-    display: flex;
-    /* The height of the form's fields (--contact-target), so a form reads as one set. */
-    min-height: 3rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.5rem 1.25rem;
-    text-align: center;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-    position: relative;
-    overflow: hidden;
-    color: var(--cmp-cta-ink);
-    /* A flat fill in the preset's own colour: the action is the darkest or brightest thing, not the shiniest. */
-    background-color: var(--cmp-cta-bg);
-    /* Transparent, so the button keeps its edge in forced-colors mode. */
-    border: 1px solid transparent;
-    border-radius: 2rem;
-    box-shadow: var(--shadow-campaign-cta);
-    font-size: var(--text-body);
-    font-weight: 500;
-    line-height: var(--text-body--line-height);
-    transition:
-      background-color var(--duration-fast) var(--ease-out-standard),
-      box-shadow var(--duration-fast) var(--ease-out-standard),
-      transform var(--duration-base) var(--ease-out-standard);
-  }
-
-  @container campaign-page (min-width: 68rem) {
-    .campaign-cta {
-      min-height: 3.25rem;
-      font-size: var(--text-section);
-    }
-  }
-
-  .campaign-cta:focus-visible {
-    outline: 2px solid var(--cmp-ink);
-    outline-offset: 3px;
-  }
-
-  .campaign-cta:active:not(:disabled, [aria-disabled='true']) {
-    background-color: var(--cmp-cta-bg-hover);
-    box-shadow: none;
-    transform: scale(0.985);
-    transition-duration: var(--duration-instant);
-  }
-
-  .campaign-cta:disabled,
-  .campaign-cta[aria-disabled='true'] {
-    cursor: progress;
-    opacity: 0.82;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .campaign-cta:hover:not(:disabled, [aria-disabled='true']) {
-      background-color: var(--cmp-cta-bg-hover);
-      box-shadow: var(--shadow-campaign-cta-hover);
-      transform: translateY(-1px);
-    }
-
-    /* A press beats the hover lift: the button goes down under the pointer. */
-    .campaign-cta:hover:active:not(:disabled, [aria-disabled='true']) {
-      box-shadow: none;
-      transform: scale(0.985);
-      transition-duration: var(--duration-instant);
-    }
-  }
-
-  .campaign-cta.campaign-bot {
-    --cmp-cta-ink: var(--reme-ink-900);
-    --cmp-cta-bg: #fff;
-    --cmp-cta-bg-hover: #f4f2ed;
-    justify-content: flex-start;
-    gap: 0.75rem;
-    padding-inline: 0.875rem;
-    border-radius: var(--radius-card-token);
-    font-size: var(--text-body);
-    font-weight: 500;
-    box-shadow: none;
-  }
-  .campaign-bot .bot-arrow {
-    color: var(--reme-stone-600);
-  }
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .campaign-bot .bot-arrow {
-      transition: transform var(--duration-fast) var(--ease-out-standard);
-    }
-    .campaign-bot:enabled:hover .bot-arrow {
-      transform: translate(2px, -2px);
-    }
-  }
-
-  /* A secondary action on the campaign surface: a text link with a 44px target. */
-  .campaign-text-link {
-    display: inline-flex;
-    min-height: var(--spacing-target);
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding-inline: 0.5rem;
-    border-radius: var(--radius-control-token);
-    font-size: var(--text-body);
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-    text-underline-offset: 4px;
-    transition: text-decoration-color var(--duration-fast) var(--ease-out-standard);
-  }
-
-  /* The skip under a card being scratched: the main button's place and height, a link's weight. */
-  .campaign-skip {
-    display: flex;
-    min-height: 3.25rem;
-    color: var(--cmp-ink);
-  }
-
-  .campaign-skip[aria-disabled='true'] {
-    cursor: default;
-    opacity: 0.6;
-  }
-
-  .campaign-skip:focus-visible {
-    outline: 2px solid var(--cmp-ink);
-    outline-offset: 3px;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .campaign-text-link:hover {
-      text-decoration-color: currentColor;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    /* Colour still changes on press; the button no longer lifts or shrinks. */
-    .campaign-cta {
-      transition:
-        background-color var(--duration-fast) var(--ease-out-standard),
-        box-shadow var(--duration-fast) var(--ease-out-standard);
-    }
-
-    .campaign-cta:is(:hover, :active):not(:disabled, [aria-disabled='true']),
-    .campaign-cta:hover:active:not(:disabled, [aria-disabled='true']) {
-      transform: none;
     }
   }
 }

@@ -77,6 +77,8 @@ export default defineEventHandler(async (event) => {
       certificate_download: 'download',
       code_copied: 'copy',
       sqns_booking_click: 'click',
+      // A call from the certificate is the same step to a visit as the booking page.
+      clinic_call: 'click',
     } as const
     const recovered = getCookie(event, buildRecoveryCookieName(slug))
     if (body.eventType !== 'wheel_spin')

@@ -35,7 +35,7 @@ const uploaded = computed(() => {
     </svg>
     <img
       :src="HOLIDAY_LOGO"
-      :style="{ filter: `url(#${holidayInk})` }"
+      :style="{ filter: campaign.headerStyle === 'button' ? undefined : `url(#${holidayInk})` }"
       alt="Re’Me Clinic"
       width="660"
       height="257"

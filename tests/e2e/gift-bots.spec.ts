@@ -46,7 +46,7 @@ test('guest can choose a bot, then recover the same individual code with or with
     await page.goto('/admin/campaigns/' + campaign.id + '/edit', { waitUntil: 'networkidle' })
     const method = page.getByRole('group', { name: 'Как получить подарок' })
     const phone = method.getByRole('button', { name: 'По телефону' })
-    const messengers = method.getByRole('button', { name: 'Telegram и MAX' })
+    const messengers = method.getByRole('button', { name: 'MAX и Telegram' })
     await expect(method.getByRole('button')).toHaveCount(2)
     await expect(phone).toHaveAttribute('aria-pressed', 'true')
     await messengers.click()

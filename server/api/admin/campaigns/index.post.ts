@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { backdropPath, presetBackdrop } from '../../../../shared/constants/campaign-art'
-import { CURATED_PRESETS } from '../../../../shared/constants/presets'
+import { getPresetById } from '../../../../shared/constants/presets'
+import { mechanicLabels } from '../../../../shared/domain/mechanic'
 import {
   buildDefaultAppearance,
   buildDefaultLegal,
@@ -32,19 +33,20 @@ export default defineEventHandler(async (event) => {
   const id = `cmp_${randomUUID().slice(0, 12)}`
   const tx = sqlite.transaction(() => {
     const settings = getClinicSettingsRow(sqlite)
-    const preset = CURATED_PRESETS.find((p) => p.id === body.presetId) ?? CURATED_PRESETS[0]!
     const nowMs = Date.now()
 
     const existingSlugs = getExistingSlugs(sqlite)
-    let slug = body.slug || `reme-${body.presetId.split('-')[0]}-${randomUUID().slice(0, 4)}`
+    let slug =
+      body.slug ||
+      `reme-${body.presetId.replace(/^reme-/, '').split('-')[0]}-${randomUUID().slice(0, 4)}`
     while (existingSlugs.has(slug)) {
       slug = `reme-${randomUUID().slice(0, 6)}`
     }
 
-    const name = body.name || `Новая акция — ${preset.name}`
+    const name =
+      body.name || `${mechanicLabels[body.mechanic]} — ${getPresetById(body.presetId).name}`
     const appearance = buildDefaultAppearance(body.presetId, body.mechanic)
     appearance.backgroundImagePath = backdropPath(presetBackdrop(body.presetId).id)
-    appearance.backgroundOverlay = true
     const form = { fields: defaultFormFields() }
     const legal = buildDefaultLegal()
     // Reuse clinic documents, never offer-specific rules, from the latest live edition.

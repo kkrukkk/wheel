@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, ShieldAlert } from '@lucide/vue'
+import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw } from '@lucide/vue'
 import AdminShell from '~/components/admin/AdminShell.vue'
+import EraseDataDialog from '~/components/admin/EraseDataDialog.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
-import UiDialog from '~/components/ui/UiDialog.vue'
 import UiEmptyState from '~/components/ui/UiEmptyState.vue'
 import UiSkeleton from '~/components/ui/UiSkeleton.vue'
 import { extractApiErrorMessage } from '~/composables/useStaffAuth'
@@ -119,14 +119,17 @@ async function handleEraseLead() {
   if (!lead.value || actionBusy.value) return
   actionBusy.value = true
   try {
-    await $fetch(`/api/admin/leads/${lead.value.opaqueId}/erase`, {
+    const { voidedEntitlements } = await $fetch(`/api/admin/leads/${lead.value.opaqueId}/erase`, {
       method: 'POST',
     })
     eraseOpen.value = false
-    toast.info('Персональные данные удалены по 152‑ФЗ', 'Открытые сертификаты аннулированы.')
+    toast.info(
+      'Персональные данные удалены по 152‑ФЗ',
+      voidedEntitlements ? 'Сертификат аннулирован.' : undefined
+    )
     await refreshCertificate()
   } catch (err) {
-    toast.error('Ошибка удаления ПДн', extractApiErrorMessage(err))
+    toast.error('Не удалось удалить данные', extractApiErrorMessage(err))
   } finally {
     actionBusy.value = false
   }
@@ -209,9 +212,17 @@ const claimedBy = {
         <section class="ui-panel wrap-anywhere">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0">
-              <h2 class="text-label text-ink-secondary">{{ leadTitle }}</h2>
+              <h2 class="text-label text-ink-secondary">
+                {{ lead.customerName || (lead.canonicalPhone ? 'Гость' : leadTitle) }}
+              </h2>
               <p v-if="!lead.isErased" class="mt-0.5 text-section font-semibold tabular-nums">
-                {{ lead.phoneFormatted }}
+                <a
+                  v-if="lead.canonicalPhone"
+                  :href="'tel:' + lead.canonicalPhone"
+                  class="rounded-control hover:text-accent hover:underline"
+                  >{{ lead.phoneFormatted }}</a
+                >
+                <template v-else>{{ lead.phoneFormatted }}</template>
               </p>
             </div>
             <span ref="certificateStatus" tabindex="-1" class="rounded-control">
@@ -325,7 +336,12 @@ const claimedBy = {
 
       <!-- Telegram Deliveries + Attribution + Personal data -->
       <aside class="min-w-0 space-y-4" aria-label="Каналы и персональные данные">
-        <section id="clinic-chat" tabindex="-1" class="ui-panel scroll-mt-4">
+        <section
+          v-if="lead.telegramConfigured || lead.deliveries.length"
+          id="clinic-chat"
+          tabindex="-1"
+          class="ui-panel scroll-mt-4"
+        >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-body font-semibold text-ink">Чат клиники</h2>
             <UiButton
@@ -410,38 +426,16 @@ const claimedBy = {
       </aside>
     </div>
 
-    <!-- Single-Lead 152-FZ Erasure Dialog -->
-    <UiDialog
+    <EraseDataDialog
       v-if="lead && !lead.isErased"
       v-model:open="eraseOpen"
-      :dismissible="!actionBusy"
-      title="Удалить персональные данные по 152‑ФЗ?"
-      description="Действие необратимо. Открытые сертификаты будут аннулированы. Удалим контакты и очистим местную очередь уведомлений. Уже доставленные сообщения останутся в Telegram."
-      size="sm"
+      title="Удалить данные из заявки?"
+      :busy="actionBusy"
+      :active-certificates="lead.status === 'ISSUED' ? 1 : 0"
+      @confirm="handleEraseLead"
     >
-      <p class="mb-3 text-body font-medium text-ink">
-        {{ leadTitle }} ·
-        <span class="font-mono tabular-nums">{{ lead.code }}</span>
-      </p>
-      <div
-        class="rounded-control border border-status-danger-border bg-status-danger-bg p-3 text-label text-status-danger"
-      >
-        <div class="flex items-start gap-2">
-          <ShieldAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
-          <span>
-            Будут удалены имя, телефон, email, заметки, IP/User-Agent и очищена очередь Telegram.
-            Обезличенная запись в журнале аудита сохранится.
-          </span>
-        </div>
-      </div>
-      <template #footer>
-        <UiButton variant="secondary" :disabled="actionBusy" @click="eraseOpen = false"
-          >Отмена</UiButton
-        >
-        <UiButton variant="danger" :loading="actionBusy" @click="handleEraseLead">
-          Удалить навсегда
-        </UiButton>
-      </template>
-    </UiDialog>
+      <span class="font-medium text-ink">{{ leadTitle }}</span>
+      <span class="font-mono text-data">{{ lead.code }}</span>
+    </EraseDataDialog>
   </AdminShell>
 </template>

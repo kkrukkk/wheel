@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
 import { capture } from './capture'
 import { ADMIN, RECEPTION } from './sign-in'
+import { DAY_MS, mskDateStartMs } from '../../shared/domain/msk'
 
 const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3123'
 
@@ -156,8 +157,10 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
 
     await adminPage.getByRole('button', { name: 'Войти' }).click()
 
-    // 1. Campaigns dashboard
-    await expect(adminPage).toHaveURL(/\/admin\/campaigns/, { timeout: 15_000 })
+    // 1. The day opens first, then the campaign list
+    await expect(adminPage).toHaveURL(/\/admin\/today$/, { timeout: 15_000 })
+    await adminPage.getByRole('link', { name: 'Акции', exact: true }).click()
+    await expect(adminPage).toHaveURL(/\/admin\/campaigns$/)
     const campaignRow = adminPage
       .locator('[data-campaign-row]')
       .filter({ hasText: /BELLARTI «Белая коза»/i })
@@ -185,7 +188,7 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(adminPage.getByRole('button', { name: /Тестовый розыгрыш/i })).toBeVisible()
     await capture(adminPage, 'constructor')
     await adminPage.getByRole('tab', { name: /^Подарки/ }).click()
-    const weight = adminPage.getByLabel(/^Вес приза/).first()
+    const weight = adminPage.getByLabel(/^Вес подарка/).first()
     const original = await weight.inputValue()
     await weight.fill('9999')
     await expect(
@@ -272,12 +275,12 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await weight.fill(String(Number(original) + 1))
     await expect(saveDraft).toBeEnabled()
     await adminPage
-      .getByRole('button', { name: /Настроить приз/ })
+      .getByRole('button', { name: /Настроить подарок/ })
       .first()
       .press('Enter')
-    const backToSectors = adminPage.getByRole('button', { name: 'Все призы' })
+    const backToSectors = adminPage.getByRole('button', { name: 'Все подарки' })
     await expect(backToSectors).toBeVisible()
-    await adminPage.getByRole('button', { name: /Расширенные настройки приза/ }).click()
+    await adminPage.getByRole('button', { name: /Расширенные настройки подарка/ }).click()
     await adminPage.setViewportSize({ width: 1900, height: 533 })
     await assertEditorScroll(adminPage)
     await capture(adminPage, 'constructor-short-desktop')
@@ -310,7 +313,7 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
       finishUpload()
     }
     await expect(adminPage.getByRole('button', { name: 'Убрать иконку' })).toBeVisible()
-    await expect(adminPage.locator('svg image[href^="/uploads/"]')).toHaveCount(1)
+    await expect(adminPage.locator('[data-wheel-rim] img[src^="/uploads/"]')).toHaveCount(1)
     await backToSectors.click()
     await weight.fill(original)
     await adminPage.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
@@ -384,17 +387,13 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await preview.getByRole('button', { name: 'Получить сертификат' }).click()
     await expect(preview.getByRole('article')).toContainText('TEST-0000')
     await expect(preview.getByRole('article')).toContainText(secondPrize)
-    const [sample] = await Promise.all([
-      adminPage.waitForEvent('download'),
-      preview.getByRole('button', { name: 'Скачать образец сертификата' }).click(),
-    ])
-    expect(sample.suggestedFilename()).toBe('ReMe-sample.png')
-    expect(await sharp(await sample.path()).metadata()).toMatchObject({
-      format: 'png',
-      width: 1080,
-    })
-    if (process.env.E2E_SCREENSHOTS)
-      await sample.saveAs('test-results/screenshots/certificate-sample.png')
+    const sampleAction = preview.locator('.certificate-field').getByRole('button')
+    await expect(sampleAction).toHaveCount(1)
+    await expect(sampleAction).toHaveAccessibleName('Копировать')
+    await expect(preview.getByRole('link', { name: 'Позвонить в клинику' })).toHaveAttribute(
+      'href',
+      /^tel:\+7\d{10}$/
+    )
     expect(calls).toEqual([])
     await adminPage.getByRole('button', { name: 'Сбросить тест' }).click()
     await extra.click()
@@ -435,26 +434,12 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(preview).toHaveAttribute('data-preset', 'mineral-fig')
     const header = preview.locator('header')
     const panel = preview.locator('[data-contact-form]')
-    const overlay = adminPage.getByRole('switch', { name: 'Приглушить фон под текстом' })
     await adminPage.getByRole('region', { name: 'Фон страницы' }).getByRole('button').nth(1).click()
-    await expect(overlay).toBeChecked()
     await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(header).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    const color = await header.evaluate((element) => getComputedStyle(element).backgroundColor)
-    const veil = () =>
-      preview.evaluate((element) => getComputedStyle(element, '::before').backgroundImage)
-    await expect.poll(veil).toContain('linear-gradient')
-    await overlay.click()
-    await expect.poll(veil).toBe('none')
-    await expect(header).toHaveCSS('background-color', color)
-    await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await overlay.click()
-    await expect.poll(veil).toContain('linear-gradient')
-    await expect(header).toHaveCSS('background-color', color)
     await assertZeroAxeViolations(adminPage)
     await capture(adminPage, 'constructor-form-first-dark-390')
     await adminPage.getByRole('button', { name: 'Десктоп' }).click()
-    await expect(panel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await assertZeroAxeViolations(adminPage)
     await capture(adminPage, 'constructor-form-first-dark-desktop')
     await adminPage.getByRole('button', { name: /Новогодняя хвоя/ }).click()
@@ -462,7 +447,7 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(preview.locator('header')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await assertZeroAxeViolations(adminPage)
     await capture(adminPage, 'constructor-new-year')
-    await adminPage.getByRole('button', { name: 'Архитектура Re’Me' }).click()
+    await adminPage.getByRole('button', { name: 'Графит и золото' }).click()
     await adminPage.emulateMedia({ reducedMotion: 'reduce' })
     await testSpin.click()
     await expect(adminPage.locator('text=TEST-0000').first()).toBeVisible({ timeout: 10_000 })
@@ -526,13 +511,12 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
       adminPage.getByRole('heading', { name: 'Не удалось загрузить заявку' })
     ).toBeVisible()
     await adminPage.getByRole('button', { name: 'Повторить', exact: true }).click()
-    await expect(
-      adminPage.getByRole('heading', {
-        name: 'Гость ·· ' + guestPhone.replace(/\D/g, '').slice(-4),
-      })
-    ).toBeVisible({
-      timeout: 10_000,
-    })
+    // The number in the card dials the guest.
+    await expect(adminPage.getByRole('link', { name: guestPhone, exact: true })).toHaveAttribute(
+      'href',
+      'tel:+' + guestPhone.replace(/\D/g, ''),
+      { timeout: 10_000 }
+    )
     await expect(adminPage.getByText(realCode).first()).toBeVisible()
     await assertZeroAxeViolations(adminPage)
     await capture(adminPage, 'lead-detail')
@@ -551,11 +535,7 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(proof.getByText(/звонок о подарке/)).toHaveCount(0)
     await adminPage.emulateMedia({ media: 'print' })
     await expect(proof.getByText(/Согласие на обработку ПДн/)).toBeVisible()
-    await expect(
-      adminPage.getByRole('heading', {
-        name: 'Гость ·· ' + guestPhone.replace(/\D/g, '').slice(-4),
-      })
-    ).toBeHidden()
+    await expect(adminPage.getByRole('link', { name: guestPhone, exact: true })).toBeHidden()
     await expect(proof.getByRole('button', { name: 'Печать / PDF' })).toBeHidden()
     await adminPage.emulateMedia({ media: 'screen' })
     await proof.getByRole('button', { name: 'Закрыть', exact: true }).click()
@@ -569,6 +549,12 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(adminPage.getByLabel('Отметка администратора')).toHaveValue('')
 
     const dialog = adminPage.getByRole('dialog')
+    const eraseLead = adminPage.getByRole('button', { name: 'Удалить персональные данные' })
+    await eraseLead.click()
+    await expect(dialog).toHaveAccessibleDescription(new RegExp(realCode))
+    await expect(dialog.getByText('Действующих сертификатов нет.')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Отмена' }).click()
+    await expect(eraseLead).toBeFocused()
     const undo = adminPage.getByRole('button', { name: 'Отменить погашение', exact: true })
     await undo.click()
     await expect(dialog.getByText(realCode)).toBeVisible()
@@ -576,6 +562,10 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await dialog.getByRole('button', { name: 'Отменить погашение', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await expect(adminPage.locator(':focus')).toHaveText('Действует')
+    await eraseLead.click()
+    await expect(dialog.getByText('Сертификат будет аннулирован.')).toBeVisible()
+    await adminPage.keyboard.press('Escape')
+    await expect(eraseLead).toBeFocused()
     await adminPage.getByRole('button', { name: 'Продлить срок', exact: true }).click()
     await dialog.getByLabel('Причина продления').selectOption('По просьбе гостя')
     await assertZeroAxeViolations(adminPage)
@@ -608,10 +598,47 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await expect(report).toContainText('По входам за период')
     await expect(report).toContainText('Выдано за период')
     await expect(report).not.toContainText(/REME-|\+7\s*\(|[\w.]+@/)
-    await report.getByRole('button', { name: 'Скопировать сводку' }).click()
+    await report.getByRole('button', { name: 'Копировать сводку' }).click()
     await expect(report.getByRole('button', { name: 'Скопировано' })).toBeVisible()
     await adminPage.keyboard.press('Escape')
     await expect(report).toHaveCount(0)
+    const timeline = adminPage.getByRole('region', { name: 'Выдачи и погашения' })
+    const day = timeline.getByRole('slider', { name: 'День операций' })
+    await day.press('Home')
+    await expect(day).toHaveValue('0')
+    await day.press('ArrowRight')
+    await expect(day).toHaveValue('1')
+    await day.press('End')
+    await expect(day).toHaveValue('29')
+    await timeline.getByRole('link', { name: /^Погашено \d/ }).click()
+    await expect(adminPage).toHaveURL(/\/admin\/leads\?/)
+    const dates = new URL(adminPage.url()).searchParams
+    expect(dates.get('dateBy')).toBe('redeemed')
+    expect(dates.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(dates.get('to')).toBe(dates.get('from'))
+    await expect(adminPage.getByRole('link', { name: guestPhone }).first()).toBeVisible()
+    await expect(adminPage.getByLabel('Фильтр по статусу сертификата')).toBeDisabled()
+    await adminPage.getByRole('button', { name: /^Период заявок/ }).click()
+    const picker = adminPage.getByRole('dialog', { name: 'Период заявок' })
+    await picker.getByLabel('С даты').fill('2026-12-02')
+    await picker.getByLabel('По дату').fill('2026-12-01')
+    await expect(picker.getByRole('button', { name: 'Применить' })).toBeDisabled()
+    await picker.getByRole('button', { name: '7 дней' }).click()
+    const nextList = adminPage.waitForRequest('**/api/admin/leads')
+    await picker.getByRole('button', { name: 'Применить' }).click()
+    const filters = (await nextList).postDataJSON()
+    expect(filters.dateBy).toBe('redeemed')
+    expect(mskDateStartMs(filters.to) - mskDateStartMs(filters.from)).toBe(6 * DAY_MS)
+    await adminPage.getByText('Выгрузить заявки для бухгалтерии', { exact: true }).click()
+    const [periodExport, exported] = await Promise.all([
+      adminPage.waitForRequest('**/api/admin/leads/export.xlsx'),
+      adminPage.waitForEvent('download'),
+      adminPage.getByRole('button', { name: 'Экспорт XLSX' }).click(),
+    ])
+    expect(periodExport.postDataJSON()).toEqual(filters)
+    expect(await exported.failure()).toBeNull()
+    await adminPage.goBack()
+    await expect(day).toBeVisible()
     await adminPage.setViewportSize({ width: 360, height: 640 })
     const reports: string[] = []
     adminPage.on('request', (req) => {
@@ -682,9 +709,9 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await privacyTab.click()
     await expect(privacyTab).toBeInViewport({ ratio: 0.99 })
     await expect(
-      adminPage.getByRole('heading', { name: 'Удаление данных пациента по запросу' })
+      adminPage.getByRole('heading', { name: 'Удаление данных гостя по запросу' })
     ).toBeVisible()
-    const phoneSearch = adminPage.getByLabel('Телефон пациента для поиска записей')
+    const phoneSearch = adminPage.getByLabel('Телефон гостя для поиска записей')
     await phoneSearch.fill(guestPhone)
     await adminPage.getByRole('button', { name: 'Найти записи' }).click()
     const eraseAction = adminPage.getByRole('button', { name: 'Удалить данные по номеру' })
@@ -692,9 +719,10 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await assertNoHorizontalOverflow(adminPage)
     await assertZeroAxeViolations(adminPage)
     await eraseAction.click()
-    const eraseDialog = adminPage.getByRole('dialog', { name: 'Удалить данные пациента?' })
+    const eraseDialog = adminPage.getByRole('dialog', { name: 'Удалить данные гостя?' })
     await adminPage.setViewportSize({ width: 640, height: 360 })
-    const details = eraseDialog.getByText(/сертификатов к аннулированию/)
+    const details = eraseDialog.getByText('Действующих сертификатов нет.')
+    await expect(eraseDialog.getByText(guestPhone, { exact: true })).toBeVisible()
     await details.scrollIntoViewIfNeeded()
     await expect(details).toBeInViewport({ ratio: 0.99 })
     await eraseDialog.getByRole('button', { name: 'Отмена' }).click()
@@ -745,7 +773,7 @@ test.describe('Staff Auth, RBAC, Reception Redemption & Admin Portal', () => {
     await adminPage.getByLabel('Рабочая почта').fill(ADMIN.email)
     await adminPage.locator('input[type="password"]').fill(ADMIN.password)
     await adminPage.getByRole('button', { name: 'Войти' }).click()
-    await expect(adminPage).toHaveURL(/\/admin\/campaigns/)
+    await expect(adminPage).toHaveURL(/\/admin\/today$/)
     expect((await adminCtx.request.get('/api/admin/me')).ok()).toBe(true)
 
     await adminCtx.close()

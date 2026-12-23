@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { giftLabels } from '~~/shared/domain/gift-delivery'
-import { campaignPreview, editorIssuanceEndMs, firstScreenLabel } from '~/utils/campaignPreview'
+import {
+  campaignPreview,
+  campaignPreviewSectors,
+  editorIssuanceEndMs,
+  firstScreenLabel,
+} from '~/utils/campaignPreview'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -110,6 +115,7 @@ const {
   discard,
   conflict,
   loadLatest,
+  keepMine,
   stageVersion,
 } = useCampaignDraft(detailRes)
 const historyOpen = ref(false)
@@ -143,7 +149,7 @@ watch([() => draft.value.appearance.pageLayout, () => draft.value.appearance.mec
   contactOpen.value = false
   testSpinWonId.value = null
   screenState.value = 'wheel'
-  // Only the wheel draws a taken prize, and a half-scratched test must not outlive its layout.
+  // Only the wheel draws a taken prize, and an unfinished test must not outlive its layout.
   if (draft.value.appearance.mechanic !== 'wheel') simulateDepleted.value = false
   previewRef.value?.resetTest()
 })
@@ -428,20 +434,24 @@ const minSectorContrast = computed(() => {
 
 const issuanceEnd = computed(() => editorIssuanceEndMs(draft.value))
 
-/** Live 1:1 CampaignViewModel shared with public /c/:slug */
-const previewCampaignModel = computed<CampaignViewModel>(() => {
-  // Depleted prizes can still have valid certificates even when the wheel hides them.
-  const d =
-    screenState.value === 'result'
-      ? { ...draft.value, exhaustedSectorMode: 'MARK_DEPLETED' as const }
-      : draft.value
-  return campaignPreview(
-    d,
+// Depleted prizes can still have valid certificates even when the wheel hides them.
+const previewDraft = computed(() =>
+  screenState.value === 'result'
+    ? { ...draft.value, exhaustedSectorMode: 'MARK_DEPLETED' as const }
+    : draft.value
+)
+// Keep wedge geometry and text measurements stable while typing the headline or editing the form.
+const previewSectors = computed(() =>
+  campaignPreviewSectors(previewDraft.value, simulateDepleted.value)
+)
+const previewCampaignModel = computed<CampaignViewModel>(() =>
+  campaignPreview(
+    previewDraft.value,
     campaignId.value,
     serverMeta.value?.status ?? 'DRAFT',
-    simulateDepleted.value
+    previewSectors.value
   )
-})
+)
 
 function onTabChange(val: string) {
   const next = val as ValidationTab
@@ -455,8 +465,8 @@ function onTabChange(val: string) {
   } else {
     testSpinWonId.value = null
     screenState.value = 'wheel'
-    // A test draw left open on another tab would otherwise stay stuck mid-scratch.
-    previewRef.value?.resetTest()
+    // Cancel an unfinished test, but keep the idle preview and its measured SVG labels.
+    if (previewRef.value?.testActive) previewRef.value.resetTest()
   }
   editingSectorId.value = null
 }
@@ -637,7 +647,7 @@ async function handleSaveDraft() {
     errorScope.value = 'none'
     toast.success(
       saveToDraft ? 'Черновик правок сохранён' : 'Изменения сохранены',
-      saveToDraft ? 'Пациенты увидят правки после кнопки «Опубликовать».' : draft.value.name
+      saveToDraft ? 'Гости увидят правки после кнопки «Опубликовать».' : draft.value.name
     )
   } catch (err) {
     reportServerError(err, 'Не удалось сохранить')
@@ -745,11 +755,15 @@ async function commitPublish() {
         'Изменения опубликованы',
         'Акция остаётся на паузе: возобновите её в списке акций, когда будете готовы.'
       )
-    } else {
+    } else if (status === 'ACTIVE') {
       toast.success(
-        status === 'ACTIVE' ? 'Изменения опубликованы' : 'Акция опубликована',
+        'Изменения опубликованы',
         `Страница открыта: ${publicOrigin.value}/c/${serverMeta.value?.live.slug}`
       )
+    } else {
+      // A new campaign needs its link first: hand over the address and the QR at once.
+      toast.success('Акция опубликована')
+      shareDialogOpen.value = true
     }
   } catch (err) {
     livePublishConfirmOpen.value = false
@@ -823,7 +837,7 @@ const previewViewItems = computed<MenuItem[]>(() =>
     ...option,
     checked: currentView.value === option.id,
     radio: true,
-    heading: index === 0 ? 'Экран пациента' : undefined,
+    heading: index === 0 ? 'Экран гостя' : undefined,
   }))
 )
 function onPreviewView(id: string) {
@@ -880,8 +894,8 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
           >
         </p>
         <span class="flex shrink-0 items-center gap-2 max-lg:hidden">
-          <UiBadge :tone="statusBadgeInfo.tone" size="md">{{ statusBadgeInfo.label }}</UiBadge>
-          <UiBadge v-if="draftStatus" tone="warning" size="sm">{{ draftStatus }}</UiBadge>
+          <UiBadge :tone="statusBadgeInfo.tone">{{ statusBadgeInfo.label }}</UiBadge>
+          <UiBadge v-if="draftStatus" tone="warning">{{ draftStatus }}</UiBadge>
         </span>
       </div>
 
@@ -1139,7 +1153,6 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
               testSpinWonId || (screenState === 'result' ? editingSectorId || previewPrizeId : null)
             "
             :selected-sector-id="editingSectorId"
-            :edit-prize="serverMeta?.status === 'ENDED' || busy ? undefined : editPrize"
             @spin-complete="handleSpinComplete"
           />
         </div>
@@ -1148,7 +1161,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
           v-if="draft.appearance.mechanic === 'wheel' && !minSectorContrast.passesAA"
           class="flex min-h-10 shrink-0 items-center border-t border-border bg-surface px-4 py-1.5 text-caption text-status-danger"
         >
-          Подпись приза «{{ minSectorContrast.label }}» плохо читается на его цвете (контраст
+          Подпись подарка «{{ minSectorContrast.label }}» плохо читается на его цвете (контраст
           {{ minSectorContrast.ratio }}:1). Выберите цвет светлее или темнее.
         </div>
       </section>
@@ -1197,7 +1210,16 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
                 class="flex items-start gap-2 rounded-control border border-status-warning-border bg-status-warning-bg px-3 py-2 text-label text-status-warning"
               >
                 <AlertTriangle aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
-                <span>{{ warn.text }}</span>
+                <!-- A reminder on the review tab can be about a field of another tab. -->
+                <button
+                  v-if="warn.tab !== activeTab && warn.target"
+                  type="button"
+                  class="rounded-control text-left text-pretty underline decoration-status-warning/40 underline-offset-4 hover:decoration-current"
+                  @click="focusEditorField(warn)"
+                >
+                  {{ warn.text }}
+                </button>
+                <span v-else>{{ warn.text }}</span>
               </li>
             </ul>
 
@@ -1300,7 +1322,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
     <UiDialog
       :open="!!conflict"
       title="Акцию изменили в другой вкладке"
-      description="Слева ваши правки, справа сохранённый вариант. Загрузка сохранённой версии заменит местные правки."
+      description="Слева ваши правки, справа сохранённый вариант. Если оставить свои, следующее сохранение заменит правый вариант."
       @update:open="!$event && (conflict = undefined)"
     >
       <CampaignChanges
@@ -1311,7 +1333,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
         after-label="Сохранено"
       />
       <template #footer>
-        <UiButton variant="secondary" @click="conflict = undefined">Оставить мои правки</UiButton>
+        <UiButton variant="secondary" @click="keepMine">Оставить мои правки</UiButton>
         <UiButton @click="loadLatest">Загрузить сохранённую версию</UiButton>
       </template>
     </UiDialog>
@@ -1330,8 +1352,8 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
       "
       :description="
         serverMeta?.status === 'PAUSED'
-          ? 'Акция останется на паузе. Пациенты увидят новую версию, когда вы её возобновите.'
-          : 'Новые участники сразу увидят эту версию.'
+          ? 'Акция останется на паузе. Гости увидят новую версию, когда вы её возобновите.'
+          : 'Новые гости сразу увидят эту версию.'
       "
     >
       <p class="text-data font-medium wrap-anywhere text-ink">
@@ -1344,10 +1366,8 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
         :before="serverMeta.live"
         :after="draft"
       />
-      <p v-if="!isLiveCampaign" class="mt-2 flex flex-wrap gap-x-1.5 text-body text-ink-secondary">
-        <span v-for="(part, index) in firstPublishSummary" :key="index" class="whitespace-nowrap"
-          ><template v-if="index > 0">· </template>{{ part }}</span
-        >
+      <p v-if="!isLiveCampaign" class="mt-2 text-body text-pretty text-ink-secondary">
+        {{ firstPublishSummary.join('\u00a0· ') }}
       </p>
       <p v-else class="pt-3 text-data text-pretty text-ink-secondary">
         Уже выданные сертификаты сохранят свои условия и срок действия.
@@ -1386,7 +1406,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
       :return-focus="() => (discarded ? pageHeading : null)"
     >
       <p class="text-body text-ink-secondary">
-        Останется текущая опубликованная версия, страница для пациентов не изменится.
+        Останется текущая опубликованная версия, страница для гостей не изменится.
       </p>
       <template #footer>
         <UiButton variant="secondary" :disabled="saving" @click="discardConfirmOpen = false">

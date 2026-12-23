@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { botLabels, guestBotChannels, type BotChannel } from '~~/shared/domain/gift-delivery'
-import { revealLabels } from '~~/shared/domain/mechanic'
 import MessengerLogo from './MessengerLogo.vue'
 import type { HeldPrize } from '~~/shared/schemas/public'
 import { participationFailure } from '~/composables/useParticipation'
@@ -23,13 +22,14 @@ const props = defineProps<{
   giftLink?: (channel: BotChannel, prize: HeldPrize) => Promise<string>
   localSubmitting: boolean
   localSpinning: boolean
+  /** What the button says while the gift is being drawn. */
+  drawingLabel: string
   formError: string | null
   preview: boolean
 }>()
 const emit = defineEmits<{
   submitSpin: [payload: SpinSubmitPayload]
   testSpin: []
-  linkLock: [locked: boolean]
   clearError: []
   linkFailure: [failure: ReturnType<typeof participationFailure>]
   metric: [event: 'form_focus' | 'form_start' | 'form_error', kind?: string]
@@ -63,11 +63,23 @@ watch(
 )
 const enabledFormFields = computed(() => props.campaign.formFields.filter((f) => f.enabled))
 const participationForm = ref<HTMLFormElement | null>(null)
-const localPhone = ref('')
+// On a slow connection a guest types before the scripts arrive: take the words over, not wipe them.
+const waking = import.meta.client && useNuxtApp().isHydrating
+const early = (field: string) =>
+  (waking &&
+    document.querySelector<HTMLInputElement>(`input#cmp-${props.campaign.id}-${field}`)?.value) ||
+  ''
+const localPhone = ref(formatPhoneInputLive(early('phone')) ?? early('phone'))
 const phoneOverflow = ref('')
-const contact = reactive({ name: '', messenger: '', email: '', visit_type: '' })
+const contact = reactive({
+  name: early('name'),
+  messenger: early('messenger'),
+  email: early('email'),
+  visit_type: '',
+})
+const startedEarly = [localPhone.value, ...Object.values(contact)].some(Boolean)
 // Paste and autofill can be formatted before a native input event is dispatched.
-watch([localPhone, contact], () => emit('metric', 'form_start'), { once: true })
+if (!startedEarly) watch([localPhone, contact], () => emit('metric', 'form_start'), { once: true })
 const autocomplete: Partial<Record<CampaignFormFieldView['key'], string>> = {
   name: 'given-name',
   email: 'email',
@@ -217,6 +229,12 @@ function checkField(field: CampaignFormFieldView['key']) {
 // A software keyboard can shrink the visual viewport after the initial focus scroll.
 onMounted(() => {
   hydrated.value = true
+  // The page reports the visit in its own mounted hook; these steps belong after it.
+  if (startedEarly)
+    void nextTick(() => {
+      emit('metric', 'form_focus')
+      emit('metric', 'form_start')
+    })
   const viewport = window.visualViewport
   if (!viewport || props.preview || window.self !== window.top) return
   const keepFieldVisible = () => {
@@ -275,7 +293,6 @@ async function openBot(channel: BotChannel) {
   const prize = props.prize
   linking.value = channel
   checkMessage.value = ''
-  emit('linkLock', true)
   emit('clearError')
   // Open on the user gesture, including inside an embedded campaign. A blocked
   // popup leaves a regular link under the action, with no second reservation.
@@ -313,7 +330,6 @@ async function openBot(channel: BotChannel) {
   } catch (err) {
     closePopup()
     if (props.prize === prize) {
-      emit('linkLock', !!link.value)
       emit('linkFailure', participationFailure(err))
     }
   } finally {
@@ -352,8 +368,13 @@ function handleFormSubmit() {
     companyWebsite: honeypotValue.value,
   })
 }
+/** The first tap on the letter or the scratch card is curiosity, not a mistake: no errors yet. */
+function startFromStage() {
+  if (!props.preview && !localPhone.value && !pdnAccepted.value) focusPhone()
+  else handleFormSubmit()
+}
 defineExpose({
-  handleFormSubmit,
+  startFromStage,
   focusPhone,
   focusClaim: () =>
     botMenu.value
@@ -398,7 +419,7 @@ defineExpose({
           inputmode="tel"
           autocomplete="tel"
           maxlength="18"
-          :disabled="!hydrated || isLocked"
+          :disabled="isLocked"
           class="campaign-control tabular-nums"
           :required="field.required"
           :placeholder="fieldPlaceholder(field)"
@@ -442,7 +463,7 @@ defineExpose({
           :autocomplete="autocomplete[field.key]"
           :maxlength="field.key === 'email' ? 160 : 120"
           :spellcheck="field.key === 'email' || field.key === 'messenger' ? false : undefined"
-          :disabled="!hydrated || isLocked"
+          :disabled="isLocked"
           class="campaign-control"
           :required="field.required"
           :placeholder="fieldPlaceholder(field)"
@@ -504,7 +525,7 @@ defineExpose({
         v-for="channel in bots"
         :key="channel"
         type="button"
-        class="campaign-cta campaign-bot w-full"
+        class="campaign-cta campaign-bot"
         :data-channel="channel"
         :aria-busy="linking === channel || undefined"
         :disabled="!hydrated || isLocked"
@@ -554,12 +575,13 @@ defineExpose({
       v-else
       type="submit"
       :disabled="!hydrated"
+      :data-waking="!hydrated || undefined"
       :aria-disabled="isLocked || undefined"
       :aria-busy="isLocked || undefined"
-      class="campaign-contact-submit campaign-cta mt-2"
+      class="campaign-contact-submit campaign-cta"
     >
       <span
-        v-if="isLocked"
+        v-if="localSubmitting"
         aria-hidden="true"
         class="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
       />
@@ -569,17 +591,17 @@ defineExpose({
             ? 'Сохраняем…'
             : 'Проверяем участие…'
           : localSpinning
-            ? revealLabels[campaign.mechanic]
+            ? drawingLabel
             : claim
               ? 'Получить сертификат'
               : typo(campaign.ctaLabel)
       }}</span>
     </button>
     <!-- A server answer has no field to mark: it goes under the button, which stays in place. -->
-    <p v-if="phoneOverflow && !botMenu" role="alert" class="campaign-error mt-2">
+    <p v-if="phoneOverflow && !botMenu" role="alert" class="campaign-error">
       {{ phoneOverflow }}
     </p>
-    <p v-else-if="formError" role="alert" class="campaign-error mt-2 animate-reme-message">
+    <p v-else-if="formError" role="alert" class="campaign-error animate-reme-message">
       {{ formError }}
     </p>
   </form>
@@ -594,20 +616,6 @@ defineExpose({
     width: 8rem;
     padding: 0.5rem;
     background: var(--reme-white);
-    border-radius: 0.5rem;
-  }
-}
-/* Fields, the consent target and the action share one height (.campaign-cta in main.css). */
-form {
-  --contact-target: 3rem;
-}
-
-@container campaign-page (min-width: 68rem) {
-  form {
-    --contact-target: 3.25rem;
-  }
-  form .campaign-consent {
-    font-size: var(--text-data);
   }
 }
 .campaign-field {
@@ -617,77 +625,76 @@ form {
 
 .campaign-optional {
   position: absolute;
-  inset-inline-end: var(--optional-end, 0.875rem);
+  inset-inline-end: var(--optional-end, 1rem);
   inset-block-start: 50%;
   transform: translateY(-50%);
   color: var(--cmp-field-placeholder);
   font-size: 0.75rem;
   pointer-events: none;
 }
-
 .campaign-field:has(.campaign-select) {
   --optional-end: 2.5rem;
 }
 .campaign-field:has(.campaign-optional) .campaign-control {
-  padding-inline-end: calc(var(--optional-end, 0.875rem) + 5rem);
+  padding-inline-end: calc(var(--optional-end, 1rem) + 5rem);
 }
 
 .campaign-control {
   width: 100%;
-  min-height: var(--contact-target);
-  padding-inline: 0.875rem;
+  min-height: var(--cmp-control-height);
+  padding-inline: 1rem;
   color: var(--cmp-field-ink);
-  background: var(--cmp-field-bg);
-  border: 1px solid var(--cmp-input-border);
-  border-radius: var(--radius-card-token);
+  background: var(--reme-white);
+  border: 1.5px solid var(--cmp-field);
+  border-radius: var(--cmp-radius);
   font-size: 16px;
   /* A long custom label stays whole for screen readers. */
   text-overflow: ellipsis;
-  transition: border-color var(--duration-fast) var(--ease-out-standard);
 }
-
-@media (hover: hover) and (pointer: fine) {
-  .campaign-control:hover:not(:focus-visible, :disabled, [aria-invalid='true']) {
-    border-color: color-mix(in srgb, var(--cmp-input-border) 45%, var(--cmp-field-ink));
+@container campaign-page (min-width: 56rem) {
+  .campaign-control {
+    padding-inline: 1.25rem;
+  }
+  .campaign-field {
+    --optional-end: 1.25rem;
+  }
+  .campaign-optional {
+    font-size: var(--text-label);
+  }
+  .campaign-field:has(.campaign-select) {
+    --optional-end: 2.75rem;
   }
 }
-
-/* On a dark stub the ring sits outside the light field, separated by a dark gap. */
 .campaign-control:focus-visible {
-  border-color: var(--cmp-accent);
-  outline: 2px solid var(--cmp-accent);
-  outline-offset: var(--cmp-field-focus-offset, -2px);
+  outline: 2px solid var(--surface-focus);
+  outline-offset: 2px;
 }
-
 .campaign-select--empty,
 .campaign-control::placeholder {
   color: var(--cmp-field-placeholder);
+  opacity: 1;
 }
-
 .campaign-control[aria-invalid='true'] {
-  border-color: var(--cmp-field-danger, var(--cmp-form-danger-ink));
-  outline-color: var(--cmp-field-danger, var(--cmp-form-danger-ink));
+  border-color: var(--status-danger-dot);
+  outline: 2px solid var(--status-danger-dot);
   outline-offset: -2px;
 }
 
 .campaign-select-wrap {
   position: relative;
 }
-
 .campaign-select {
   appearance: none;
   -webkit-appearance: none;
   background-image: none;
   padding-inline-end: 2.5rem;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .campaign-select-chevron {
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-end: 0.75rem;
+  inset-inline-end: 0.875rem;
   inline-size: 1rem;
   block-size: 1rem;
   color: var(--cmp-field-placeholder);
@@ -695,85 +702,72 @@ form {
   pointer-events: none;
 }
 
-.campaign-error {
-  text-wrap: pretty;
-  color: var(--cmp-form-danger-ink);
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
-}
-
 .campaign-consent {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.125rem;
-  /* Align the 20px square with the fields while keeping the whole target clickable. */
-  margin-inline-start: calc((1.25rem - var(--contact-target)) / 2);
-  color: var(--cmp-panel-ink-muted);
-  font-size: var(--text-label);
-  line-height: var(--text-label--line-height);
+  gap: 0;
+  /* The visible square lines up with the fields; the whole 48px around it is the target. */
+  margin-inline-start: -0.75rem;
+  padding-block: 0.125rem;
+  color: var(--cmp-ink);
+  font-size: var(--text-data);
+  line-height: 1.35;
   cursor: pointer;
 }
-
 .campaign-checkbox {
   appearance: none;
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: var(--contact-target);
-  block-size: var(--contact-target);
-  border-radius: var(--radius-control-token);
-  color: var(--cmp-accent-ink);
+  inline-size: 3rem;
+  block-size: 3rem;
+  color: var(--cmp-cta-ink);
   cursor: pointer;
 }
 .campaign-consent :deep(.campaign-link) {
-  color: var(--cmp-panel-ink);
+  /* The padding of inline text makes the target 48px high and leaves the lines where they are. */
+  padding-block: 0.9375rem;
+  color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  display: inline-flex;
-  align-items: center;
-  /* A flex box's baseline is its text's: the link sits on the sentence's line, where
-     `middle` set it 1–2px low. The box stays one tap target as tall as the fields. */
-  vertical-align: baseline;
-  min-height: var(--contact-target);
-  outline-offset: -0.25rem;
-  border-radius: var(--radius-control-token);
-  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: -0.5rem;
 }
 
 .campaign-checkbox::before,
 .campaign-checkbox::after {
   grid-area: 1 / 1;
 }
+/* The same white surface and edge as an empty field. */
 .campaign-checkbox::before {
   content: '';
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  background: var(--cmp-field-bg);
-  border: 1.5px solid var(--cmp-input-border);
-  border-radius: var(--radius-sm-token);
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  background: var(--reme-white);
+  border: 1.5px solid var(--cmp-field);
+  border-radius: 0.3125rem;
   transition:
     background-color var(--duration-fast) var(--ease-out-standard),
     border-color var(--duration-fast) var(--ease-out-standard),
     transform var(--duration-base) var(--ease-out-standard);
 }
 .campaign-checkbox:checked::before {
-  background: var(--cmp-accent);
-  border-color: var(--cmp-accent);
+  background: var(--cmp-cta);
+  border-color: var(--cmp-cta);
 }
 .campaign-checkbox:checked::after {
   content: '';
-  inline-size: 0.3125rem;
-  block-size: 0.5625rem;
+  inline-size: 0.4375rem;
+  block-size: 0.75rem;
   border: solid currentColor;
   border-width: 0 2px 2px 0;
-  transform: translateY(-1px) rotate(45deg);
+  transform: translateY(-1.5px) rotate(45deg);
 }
-/* The preset's own error pair: a dark well with a coral edge on the obsidian card. */
 .campaign-checkbox[aria-invalid='true']::before {
-  background: var(--cmp-danger-bg);
-  border: 2px solid var(--cmp-form-danger-ink);
+  border: 2px solid var(--status-danger-dot);
+  outline: 2px solid var(--status-danger-dot);
+  outline-offset: -3px;
 }
 .campaign-checkbox:focus-visible {
   outline: 2px solid transparent;
@@ -783,52 +777,20 @@ form {
   outline: 2px solid var(--surface-focus);
   outline-offset: 2px;
 }
-@media (hover: hover) and (pointer: fine) {
-  .campaign-consent:hover
-    .campaign-checkbox:not(:disabled, :checked, [aria-invalid='true'])::before {
-    border-color: var(--cmp-accent);
-  }
-}
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes campaign-field-nudge {
-    30% {
-      transform: translateX(2px);
-    }
-    65% {
-      transform: translateX(-2px);
-    }
-  }
-
-  .campaign-control[aria-invalid='true'],
-  .campaign-checkbox[aria-invalid='true']::before {
-    animation: campaign-field-nudge var(--duration-base) var(--ease-out-standard);
-  }
-
   /* The tick is drawn in with a small settle, the box gives a little under the finger. */
   @keyframes campaign-check-in {
     from {
       opacity: 0;
-      transform: translateY(-1px) rotate(45deg) scale(0.4);
+      transform: translateY(-1.5px) rotate(45deg) scale(0.4);
     }
   }
-
   .campaign-checkbox:checked::after {
     animation: campaign-check-in var(--duration-base) var(--ease-out-standard) both;
   }
-
   .campaign-checkbox:active::before {
     transform: scale(0.92);
   }
-}
-
-@container campaign-page (width < 48rem) {
-  .campaign-claim .campaign-error {
-    line-height: 1.25;
-  }
-}
-
-.campaign-contact-submit {
-  width: 100%;
 }
 </style>

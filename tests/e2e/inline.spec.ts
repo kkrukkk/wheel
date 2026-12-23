@@ -141,9 +141,8 @@ test('a guest without cookies keeps the issued code when returning to the same t
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await page.waitForLoadState('networkidle')
   await expect(page.getByRole('article')).toContainText(code)
-  await expect(
-    page.getByRole('button', { name: 'Сохранить сертификат как картинку' })
-  ).toBeEnabled()
+  await expect(page.getByText(/Скопируйте промокод. Без cookie/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Копировать', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Напомнить о подарке звонком' })).toHaveCount(0)
   await expect(page.locator('[data-booking]')).toBeInViewport({ ratio: 1 })
   await assertZeroAxeViolations(page)

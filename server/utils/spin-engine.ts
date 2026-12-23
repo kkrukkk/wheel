@@ -444,7 +444,7 @@ export function executeAtomicSpin(
         ok: false,
         statusCode: 409,
         code: 'CAMPAIGN_EXHAUSTED',
-        message: 'Призовой фонд акции исчерпан.',
+        message: 'Подарки акции закончились.',
       }
     }
 

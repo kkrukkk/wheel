@@ -1,10 +1,12 @@
 import { assertZeroAxeViolations, assertNoHorizontalOverflow } from './a11y'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Request } from '@playwright/test'
 import { capture } from './capture'
 import { RECEPTION, signIn } from './sign-in'
-import sharp from 'sharp'
+import { letGo } from '../../app/utils/wheelTurn'
 
 const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3123'
+/** Tells the turn to the drawn gift from the pull back, which runs while the server answers. */
+const TURN_MS = letGo(0, 360, 60).duration
 
 test.describe('Server-rendered contact form', () => {
   test.use({ javaScriptEnabled: false })
@@ -12,9 +14,15 @@ test.describe('Server-rendered contact form', () => {
     await page.goto('/c/bellarti-winter')
     const form = page.locator('form:has(input[name="phone"])')
     await expect(form).toHaveAttribute('method', 'post')
-    await expect(form.locator('input[name=phone]')).toBeDisabled()
     await expect(form.locator('input[name=pdn]')).toBeDisabled()
     await expect(form.locator('button[type=submit]')).toBeDisabled()
+    // The number can be typed early, but Enter has no button to press, so nothing is sent.
+    const phone = form.locator('input[name=phone]')
+    await phone.fill('89001234567')
+    const sent = page.waitForRequest(() => true, { timeout: 700 })
+    await phone.press('Enter')
+    await expect(sent).rejects.toThrow('Timeout')
+    await expect(phone).toHaveValue('89001234567')
   })
 })
 
@@ -99,17 +107,6 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
 
     // 5. Open public campaign /c/bellarti-winter with reduced motion for snappy deterministic reveal
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.route(
-      '**/api/public/campaigns/bellarti-winter/recovery',
-      async (route) => {
-        const spin = await page.waitForResponse(
-          (response) => response.url().endsWith('/bellarti-winter/spin') && response.ok()
-        )
-        const { entitlement } = await spin.json()
-        await route.fulfill({ json: { entitlement: { ...entitlement, code: 'STALE-RECOVERY' } } })
-      },
-      { times: 1 }
-    )
     const opened = page.waitForResponse(
       (response) =>
         response.url().endsWith('/bellarti-winter/events') &&
@@ -138,17 +135,13 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     const contactForm = page.locator('[data-contact-form]')
     const phoneInput = contactForm.locator('input[type="tel"]')
     const spinBtn = contactForm.getByRole('button', { name: 'Крутить колесо' })
+    await expect(spinBtn.locator('svg')).toHaveCount(0)
     const wheel = page.getByRole('region', { name: 'Колесо подарков' })
     const pdnCheckbox = contactForm.getByRole('checkbox', {
       name: /согласие на обработку данных/,
     })
     const viewport = page.viewportSize()!
-    if (viewport.width < 896) {
-      await expect(contactForm).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      await expect(contactForm).toHaveCSS('border-top-width', '0px')
-    } else {
-      await expect(contactForm).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    }
+    await expect(contactForm).toHaveCSS('border-top-width', '0px')
     if (testInfo.project.name === 'desktop-1440') {
       for (const [width, height] of [
         [768, 1024],
@@ -290,8 +283,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     await expect(pdnCheckbox).toHaveAccessibleDescription(
       'Отметьте согласие, чтобы получить подарок'
     )
-    // As tall as the fields and the action beside it.
-    const consentTarget = viewport.width >= 68 * 16 ? '52px' : '48px'
+    const consentTarget = '48px'
     await expect(pdnCheckbox).toHaveCSS('width', consentTarget)
     await expect(pdnCheckbox).toHaveCSS('height', consentTarget)
     expect(await pdnCheckbox.evaluate((el) => getComputedStyle(el, '::before').borderWidth)).toBe(
@@ -328,6 +320,23 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     if (fullMotion || switchToReducedMotion) {
       await page.emulateMedia({ reducedMotion: 'no-preference' })
     }
+    // Reproduce a delayed recovery racing a valid spin. Start both requests together,
+    // so keyboard checks and axe scans cannot consume either request's timeout.
+    const recoveryPath = '**/api/public/campaigns/bellarti-winter/recovery'
+    await page.route(
+      recoveryPath,
+      async (route) => {
+        const spin = await page.waitForResponse(
+          (response) => response.url().endsWith('/bellarti-winter/spin') && response.ok()
+        )
+        const { entitlement } = await spin.json()
+        await route.fulfill({ json: { entitlement: { ...entitlement, code: 'STALE-RECOVERY' } } })
+      },
+      { times: 1 }
+    )
+    const recovering = page.waitForRequest(recoveryPath)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await recovering
     await spinBtn.click()
     if (fullMotion || switchToReducedMotion) {
       await expect(pdnCheckbox).toBeDisabled()
@@ -337,10 +346,12 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     if (switchToReducedMotion) {
       await expect
         .poll(() =>
-          page.evaluate(() =>
-            document
-              .getAnimations()
-              .some((animation) => animation.effect?.getTiming().duration === 2400)
+          page.evaluate(
+            (turn) =>
+              document
+                .getAnimations()
+                .some((animation) => animation.effect?.getTiming().duration === turn),
+            TURN_MS
           )
         )
         .toBe(true)
@@ -374,24 +385,26 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     await expect(page.getByRole('article')).not.toContainText(
       /18\+|Однократно|По номеру телефона|Не суммируется с акциями|Бонусы не применяются/i
     )
+    const call = page.getByRole('link', { name: 'Позвонить в клинику' })
+    await expect(call).toHaveAttribute('href', /^tel:\+7\d{10}$/)
+    await expect(call).toBeInViewport({ ratio: 1 })
+    // The tap is counted; stop the browser from handing the number to the system.
+    await call.evaluate((link) => link.addEventListener('click', (event) => event.preventDefault()))
+    const counted = page.waitForResponse(
+      (response) => !!response.request().postData()?.includes('"clinic_call"')
+    )
+    await call.click()
+    expect((await counted).status()).toBe(204)
     await expect(page.locator('[data-booking]')).toHaveAccessibleName('Записаться')
     await expect(page.locator('[data-booking]')).toBeInViewport({ ratio: 1 })
     expect(await page.locator('[data-booking]').getAttribute('href')).not.toContain(issuedCode)
 
     await expect(page.getByRole('button', { name: /QR для проверки в клинике/ })).toHaveCount(0)
-    const save = page.getByRole('button', { name: 'Сохранить сертификат как картинку' })
-    await expect(save).toBeEnabled()
-    const downloadPromise = page.waitForEvent('download')
-    await save.click()
-    const download = await downloadPromise
-    expect(download.suggestedFilename()).toBe('ReMe-certificate.png')
-    await expect(page.getByText('Загрузка сертификата началась')).toBeAttached()
-    const png = await sharp(await download.path()).metadata()
-    expect(png.format).toBe('png')
-    expect(png.width).toBe(1080)
-    expect(png.height).toBeGreaterThanOrEqual(1350)
-    if (process.env.E2E_SCREENSHOTS)
-      await download.saveAs('test-results/screenshots/gift-' + testInfo.project.name + '.png')
+    const codeAction = page.locator('.certificate-field').getByRole('button')
+    await expect(codeAction).toHaveCount(1)
+    await expect(codeAction).toHaveAccessibleName('Копировать')
+    await expect(codeAction).toBeEnabled()
+    await expect(page.getByRole('article').locator('[download]')).toHaveCount(0)
     await expect(page.getByRole('img', { name: 'QR-код сертификата' })).toHaveCount(0)
     if (testInfo.project.name === 'desktop-1440') {
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -401,11 +414,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     }
 
     // A failed background refresh must not take an already displayed code away.
-    await page.route(
-      '**/api/public/campaigns/bellarti-winter/recovery',
-      (route) => route.fulfill({ status: 503 }),
-      { times: 1 }
-    )
+    await page.route(recoveryPath, (route) => route.fulfill({ status: 503 }), { times: 1 })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByText(/Не удалось обновить статус/)).toBeVisible()
     await expect(page.locator('[data-booking]')).toBeVisible()
@@ -417,7 +426,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       releaseReloadRecovery = resolve
     })
     await page.route(
-      '**/api/public/campaigns/bellarti-winter/recovery',
+      recoveryPath,
       async (route) => {
         await holdReloadRecovery
         await route.continue()
@@ -445,7 +454,6 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     await assertNoHorizontalOverflow(page)
     await assertZeroAxeViolations(page)
 
-    const recoveryPath = '**/api/public/campaigns/bellarti-winter/recovery'
     await page.route(recoveryPath, (route) => route.fulfill({ status: 503 }), { times: 1 })
     await page.reload()
     await expect(
@@ -481,7 +489,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
     const cleanPage = await cleanContext.newPage()
     await cleanPage.emulateMedia({ reducedMotion: 'reduce' })
     await cleanPage.goto('/c/bellarti-winter', { waitUntil: 'networkidle' })
-    const cleanPhone = cleanPage.getByLabel('Номер телефона')
+    const cleanPhone = cleanPage.getByLabel('Телефон для сертификата')
     await cleanPhone.fill(rawPhone)
     await expect(cleanPhone).toHaveValue(/\+7/)
     await cleanPage.getByRole('checkbox').first().check({ force: true })
@@ -539,17 +547,16 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       await tab.goto('/c/first-visit', { waitUntil: 'networkidle' })
     }
     const release = Promise.withResolvers<undefined>()
-    await page.route(
-      '**/attempt',
-      async (route) => {
-        await release.promise
-        await route.continue()
-      },
-      { times: 1 }
-    )
-    const first = page.waitForResponse('**/attempt')
-    const second = other.waitForResponse('**/attempt')
-    const sent = page.waitForRequest('**/attempt')
+    // Hydration may still be restoring a previous hold on this same endpoint.
+    const isDraw = (request: Request) =>
+      request.url().endsWith('/attempt') && request.postDataJSON()?.action === 'draw'
+    await page.route('**/attempt', async (route) => {
+      if (isDraw(route.request())) await release.promise
+      await route.continue()
+    })
+    const first = page.waitForResponse((response) => isDraw(response.request()))
+    const second = other.waitForResponse((response) => isDraw(response.request()))
+    const sent = page.waitForRequest(isDraw)
     try {
       await page.getByRole('button', { name: 'Крутить колесо' }).click()
       await sent
@@ -587,8 +594,15 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       const wheel = page.getByRole('region', { name: 'Колесо подарков' })
       // A compact page opens on the wheel; a wide one shows the form beside it from the start.
       const compact = size.width < 56 * 16
-      if (compact) await expect(form.locator('input[type=tel]')).toBeHidden()
-      else await expect(form.locator('input[type=tel]')).toBeVisible()
+      if (compact) {
+        await expect(form.locator('input[type=tel]')).toBeHidden()
+        const hint = page.getByText('Телефон нужен, чтобы забрать подарок', { exact: true })
+        const button = form.getByRole('button', { name: 'Крутить колесо' })
+        await expect(button.locator('svg')).toHaveCount(0)
+        await expect(hint).toBeInViewport({ ratio: 1 })
+        const start = (await button.boundingBox())!
+        expect((await hint.boundingBox())!.y).toBeGreaterThanOrEqual(start.y + start.height)
+      } else await expect(form.locator('input[type=tel]')).toBeVisible()
       await expect(wheel).toBeVisible()
       await assertZeroAxeViolations(page)
       const spin = async (label: RegExp) => {
@@ -604,8 +618,10 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
         expect(data.landingOffsetRatio).toBeLessThanOrEqual(0.8)
         await expect
           .poll(() =>
-            page.evaluate(() =>
-              document.getAnimations().some((a) => a.effect?.getTiming().duration === 2400)
+            page.evaluate(
+              (turn) =>
+                document.getAnimations().some((a) => a.effect?.getTiming().duration === turn),
+              TURN_MS
             )
           )
           .toBe(true)
@@ -635,6 +651,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       )
       await assertZeroAxeViolations(page)
       await expect(page.getByText(/Бронь до/)).toHaveCount(0)
+      // The gift lies on its ticket alone; the wheel returns for the second turn.
       await expect(wheel).toBeHidden()
       await expect(page.getByRole('timer')).toHaveCount(0)
       await expect(form.getByText(/Этот подарок сохранится/)).toHaveCount(0)
@@ -646,9 +663,11 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
         })
       expect(await buttonShape(replace)).toEqual(await buttonShape(keep))
       const other = await spin(/Крутить ещё раз/)
-      expect(await position()).toEqual(initialPosition)
-      await expect(form.getByText('Первый подарок сохранён')).toBeVisible()
-      await expect(form.locator('.saved-amount')).toBeVisible()
+      // The first gift and the whole turning wheel share one screen.
+      if (!compact) expect(await position()).toEqual(initialPosition)
+      await expect(wheel.locator('[data-wheel-rim]')).toBeInViewport({ ratio: 0.99 })
+      await expect(form.getByText('Первый подарок сохранён')).toBeInViewport({ ratio: 1 })
+      await expect(form.locator('.gift-amount')).toBeInViewport({ ratio: 1 })
       await expect(page.getByRole('timer')).toHaveCount(0)
       if (!compact) {
         const [panel, dial] = await Promise.all([form.boundingBox(), wheel.boundingBox()])
@@ -677,6 +696,7 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
         .nth(compact ? 0 : 1)
         .click()
       await expect(choose).toBeEnabled()
+      await expect(options.nth(compact ? 0 : 1)).toBeChecked()
       await choose.click()
       if (!compact) {
         await expect(page.getByRole('article')).toContainText(/REME-/, { timeout: 10_000 })
@@ -686,22 +706,48 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       }
       const submit = page.getByRole('button', { name: 'Получить сертификат' })
       await expect(submit).toBeVisible()
+      await expect(submit.locator('svg')).toHaveCount(0)
       await form.locator('input[type=tel]').focus()
       await expect(form.locator('input[type=tel]')).toHaveCSS('outline-offset', '2px')
       await form.locator('input[type=tel]').fill('123')
       const typed = await form.locator('input[type=tel]').inputValue()
-      await page.getByRole('button', { name: 'Вернуться к выбору' }).click()
-      await expect(options.first()).toBeChecked()
-      await choose.click()
+      await expect(page.getByRole('button', { name: 'Вернуться к выбору' })).toHaveCount(0)
+      const selectedGift = await form.locator('.gift-amount').innerText()
+      // Compare the two settled layouts, independently of the animation from the selected radio.
+      const amountTop = () =>
+        page.locator('.campaign-ticket .gift-amount').evaluate(async (amount) => {
+          await Promise.allSettled(amount.getAnimations().map((animation) => animation.finished))
+          const top = () =>
+            amount.getBoundingClientRect().top -
+            amount.closest('.gift-face')!.getBoundingClientRect().top
+          const normal = top()
+          const root = document.documentElement
+          const original = root.style.fontSize
+          root.style.fontSize = '150%'
+          const enlarged = top()
+          root.style.fontSize = original
+          return { normal, enlarged }
+        })
+      const beforeSeal = await amountTop()
+      // Looking up the data policy must preserve both the chosen prize and the unfinished form.
+      await form.getByRole('link', { name: /обработку данных/ }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toBeHidden()
+      await expect(form.locator('.gift-amount')).toHaveText(selectedGift)
       await expect(form.locator('input[type=tel]')).toHaveValue(typed)
       await form.locator('input[type=tel]').clear()
       await expect(wheel).toBeHidden()
       await expect(replace).toHaveCount(0)
       // Errors are red edges only: the claim button stays under the finger.
-      // Measure the resting edge, including on WebKit where the press scale outlasts click().
+      // Measure the resting edge: the ticket rises into place, and on WebKit the press scale
+      // outlasts click().
       const submitTop = () =>
         submit.evaluate(async (el) => {
-          await Promise.all(el.getAnimations().map((animation) => animation.finished))
+          const moving = document
+            .getAnimations()
+            .filter(({ effect }) => (effect as KeyframeEffect).target?.contains(el))
+          await Promise.all(moving.map((animation) => animation.finished))
           return el.getBoundingClientRect().top + window.scrollY
         })
       const submitBefore = await submitTop()
@@ -750,6 +796,10 @@ test.describe('Public Campaign, Cookie Gating, Recovery & Accessibility', () => 
       await expect(page.getByRole('article')).toContainText(committedCode!)
       await assertNoHorizontalOverflow(page)
       await assertZeroAxeViolations(page)
+      await expect(page.locator('.campaign-ticket .gift-amount')).toHaveText(selectedGift)
+      const afterSeal = await amountTop()
+      expect(Math.abs(afterSeal.normal - beforeSeal.normal)).toBeLessThan(1)
+      expect(Math.abs(afterSeal.enlarged - beforeSeal.enlarged)).toBeLessThan(1)
       // route.fetch can apply Set-Cookie before abort. Simulate losing even those headers.
       await ctx.clearCookies()
       await ctx.addCookies(beforeClaim)
@@ -911,7 +961,12 @@ test('campaign metrics drill down and the editor previews a specific certificate
   await expect(page.getByRole('heading', { name: 'Статусы сертификатов' })).toHaveCount(
     kpis.issued ? 1 : 0
   )
-  expect(outcomes.active + outcomes.expired + outcomes.voided + kpis.redeemed).toBe(kpis.issued)
+  // «Действуют» is what is left of the total, so count it independently.
+  const live = await page.request.post('/api/admin/leads', {
+    headers: { origin: baseURL },
+    data: { campaignId: 'cmp-bellarti-winter', status: 'ISSUED' },
+  })
+  expect(outcomes.active).toBe((await live.json()).total)
   await page.goto('/admin/campaigns/cmp-bellarti-winter/edit')
   await expect(page.getByRole('tab', { name: /^Подарки/ })).toBeVisible()
   await assertNoHorizontalOverflow(page)
@@ -935,7 +990,7 @@ test('campaign metrics drill down and the editor previews a specific certificate
     await page.getByRole('button', { name: 'Предыдущий сертификат' }).click()
   } else {
     await expect(samples.locator('option:checked')).toContainText(/4\s000/)
-    await page.getByRole('button', { name: 'Изменить приз', exact: true }).click()
+    await page.getByRole('button', { name: 'Изменить подарок', exact: true }).click()
     await expect(page.getByRole('textbox', { name: /Надпись на колесе/ })).toBeFocused()
     await page.getByRole('tab', { name: 'Проверка', exact: true }).click()
   }
@@ -1152,6 +1207,14 @@ test('phone first with optional second spin, revision conflict and masked recept
   await expect(page.getByRole('button', { name: 'Погасить подарок' })).toHaveCount(0)
   await assertNoHorizontalOverflow(page)
   await assertZeroAxeViolations(page)
+  await query.press('ArrowDown')
+  await expect(candidates.first()).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(candidates.nth(1)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('article').getByRole('heading', { level: 3 })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(candidates.nth(1)).toBeFocused()
   await candidates.first().click()
   await expect(page.getByRole('button', { name: 'Погасить подарок' })).toHaveCount(1)
   await query.fill('9999')

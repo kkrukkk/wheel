@@ -6,7 +6,10 @@ import { certificateRestrictions, prizeLimits } from '~~/shared/domain/public-te
 const props = defineProps<{
   item: CertificateConditions &
     Pick<LeadDetailDTO, 'expiresAtMsk' | 'originalExpiresAtMsk' | 'prizeNominal' | 'prizeTitle'>
+  /** The card already says the date in its status. */
+  hideExpiry?: boolean
 }>()
+const extended = computed(() => props.item.expiresAtMsk !== props.item.originalExpiresAtMsk)
 const limits = computed(() =>
   prizeLimits({
     ...props.item,
@@ -18,11 +21,11 @@ const limits = computed(() =>
 
 <template>
   <div class="space-y-1.5 wrap-anywhere text-pretty text-ink-secondary">
-    <p class="flex items-start gap-2 tabular-nums">
+    <p v-if="!hideExpiry || extended" class="flex items-start gap-2 tabular-nums">
       <CalendarClock aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-ink-muted" />
       <span>
-        До {{ item.expiresAtMsk }}
-        <span v-if="item.expiresAtMsk !== item.originalExpiresAtMsk" class="block text-label">
+        <template v-if="!hideExpiry">До {{ item.expiresAtMsk }}</template>
+        <span v-if="extended" class="block text-label">
           Изначально до {{ item.originalExpiresAtMsk }}
         </span>
       </span>

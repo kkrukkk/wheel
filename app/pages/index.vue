@@ -39,7 +39,7 @@ useSeoMeta({
     <template #action>
       <button
         type="button"
-        class="campaign-cta w-full sm:w-auto"
+        class="campaign-cta"
         :aria-disabled="status === 'pending'"
         :aria-busy="status === 'pending'"
         @click="retry"

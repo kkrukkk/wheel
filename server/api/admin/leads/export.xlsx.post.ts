@@ -1,5 +1,5 @@
 import { parseBodyOrThrow } from '../../../utils/errors'
-import { leadFilters } from '../../../utils/leads-query'
+import { leadFilters } from '../../../../shared/schemas/admin'
 import writeXlsxFile from 'write-excel-file/node'
 import { neutralizeSpreadsheetFormula } from '../../../../shared/domain/export-safety'
 import { formatMskDateYmd } from '../../../../shared/domain/msk'
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const q = await parseBodyOrThrow(event, leadFilters)
   const sqlite = getSqlite()
 
-  const { headers, rows } = exportLeads(sqlite, q)
+  const { headers, rows, filtered } = exportLeads(sqlite, q)
   const cell = (v: unknown, bold = false) => ({
     value: neutralizeSpreadsheetFormula(v),
     type: String,
@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
     actorRole: user.role,
     entityType: 'leads',
     entityId: 'export_xlsx',
-    diff: { rowCount: data.length - 1, filtered: !!q.campaignId },
+    diff: { rowCount: data.length - 1, filtered },
   })
 
   const stamp = formatMskDateYmd(Date.now())

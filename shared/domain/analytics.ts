@@ -9,6 +9,8 @@ export interface JourneyCohort {
   respins: number
   issued: number
   landed: number
+  /** Won, then left without a contact or before choosing one of two gifts. */
+  unclaimed: number
   shown: number
   copied: number
   downloaded: number
@@ -19,6 +21,9 @@ export interface JourneyCohort {
   mature: number
   visits30: number
   redeemed: number
+  /** Redeemed certificates with a minimum bill, and the least those bills add up to after the discount. */
+  billed: number
+  billsRub: number
   unresolved: number
   withdrawn: number
 }
@@ -35,6 +40,13 @@ export interface LayoutComparison {
 
 export interface AnalyticsResponse {
   comparisons: LayoutComparison[]
+  /** Group by issue date. Visit and redemption reflect the current outcome of each certificate. */
+  campaignResults: Array<{
+    campaignId: string
+    issued: number
+    visits: number
+    redeemed: number
+  }>
   window: { fromMs: number | null; toMs: number | null; asOfMs: number }
   cohorts: JourneyCohort[]
   untrackedEntries: number
@@ -44,9 +56,13 @@ export interface AnalyticsResponse {
     cohortRedeemed: number
     bookings: number
     visits: number
+    billed: number
+    billsRub: number
     views: number
     issued: number
+    inputs: number
     wheelSpins: number
+    unclaimed: number
     sqnsClicks: number
     redeemed: number
   }
@@ -54,6 +70,7 @@ export interface AnalyticsResponse {
   utmBreakdown: Array<{
     source: string
     spins: number
+    visits: number
     redeemed: number
     sharePct: number
     redeemPct: number

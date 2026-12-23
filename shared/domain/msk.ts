@@ -2,8 +2,8 @@ import { pluralRu } from './typography'
 
 import type { ValidityMode } from '../constants/domain'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
+export const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
 const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/
 const RU_DATE_REGEX = /^(\d{2})\.(\d{2})\.(\d{4})$/
 
@@ -80,7 +80,7 @@ function mskParts(epochMs: number) {
   const msk = new Date(epochMs + MSK_OFFSET_MS)
   const pad = (n: number) => String(n).padStart(2, '0')
   return {
-    y: String(msk.getUTCFullYear()),
+    y: String(msk.getUTCFullYear()).padStart(4, '0'),
     m: pad(msk.getUTCMonth() + 1),
     d: pad(msk.getUTCDate()),
     hh: pad(msk.getUTCHours()),

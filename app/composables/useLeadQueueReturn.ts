@@ -1,11 +1,20 @@
+import type { LeadPeriod } from '~~/shared/schemas/admin'
+
+export interface LeadQueueFilters {
+  campaignId: string
+  statusFilter: string
+  followUpFilter: string
+  visitedOnly: boolean
+  onlyTgFailed: boolean
+  period: LeadPeriod
+  invalidLink: boolean
+}
+
 interface LeadQueueReturn {
   sourcePath: string
   selectedId: string
   search: string
-  campaignId: string
-  status: string
-  followUp: string
-  onlyTgFailed: boolean
+  filters: LeadQueueFilters
   page: number
   filtersOpen: boolean
   scrollY: number

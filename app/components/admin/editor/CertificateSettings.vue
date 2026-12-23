@@ -60,7 +60,7 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
         class="inline-flex min-h-11 items-center gap-1.5 rounded-control text-label font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-focus dense:min-h-9"
         @click="emit('edit', current)"
       >
-        Изменить приз
+        Изменить подарок
       </button>
     </div>
     <UiSelect
@@ -70,7 +70,7 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
       @update:model-value="emit('select', $event)"
     />
     <p v-if="overrides" class="text-label text-ink-secondary">
-      Особые настройки приза — {{ overrides }}.
+      Особые настройки подарка — {{ overrides }}.
     </p>
   </section>
   <div class="space-y-2">
@@ -125,7 +125,7 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
       :spellcheck="false"
       label="Ссылка на онлайн-запись SQNS"
       mono
-      hint="Метка акции добавится автоматически при переходе пациента на запись."
+      hint="Метка акции добавится автоматически при переходе гостя на запись."
     />
     <p class="text-label text-ink-secondary">
       Тестовый розыгрыш не создаёт заявку и не расходует подарки.

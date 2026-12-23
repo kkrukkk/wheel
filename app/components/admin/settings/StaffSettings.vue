@@ -236,10 +236,15 @@ async function handleResetPassword() {
                 >
                   <span>Сменить пароль</span>
                 </UiButton>
-                <span v-if="m.isSelf" class="px-2 text-label text-ink-secondary">Это вы</span>
+                <span
+                  v-if="m.isSelf"
+                  class="px-2 text-label text-ink-secondary lg:w-26 lg:text-center"
+                  >Это вы</span
+                >
                 <UiButton
                   v-else-if="m.isActive"
                   variant="danger-quiet"
+                  class="lg:w-26"
                   :disabled="staffBusy"
                   @click="disableTarget = m"
                 >
@@ -248,6 +253,7 @@ async function handleResetPassword() {
                 <UiButton
                   v-else
                   variant="ghost"
+                  class="lg:w-26"
                   :disabled="staffBusy"
                   @click="patchStaff(m, { isActive: true }, 'Доступ восстановлен')"
                 >

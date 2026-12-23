@@ -38,5 +38,7 @@ export interface RedeemLookupResponse {
   >
   /** Masked rows that require a more precise search before they can open. */
   ambiguousIds?: string[]
+  /** More certificates match than the list shows. */
+  truncated?: boolean
   matches: RedeemLookupItem[]
 }

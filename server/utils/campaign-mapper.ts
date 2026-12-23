@@ -9,7 +9,7 @@ import type {
   PrizeType,
   ValidityMode,
 } from '../../shared/constants/domain'
-import { CURATED_PRESETS, type PresetId } from '../../shared/constants/presets'
+import { getPresetById, type PresetId } from '../../shared/constants/presets'
 import { getEffectiveEntitlementStatus } from '../../shared/domain/entitlement-state'
 import {
   formatCampaignCountdownMsk,
@@ -135,10 +135,7 @@ export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T
 }
 
 export function normalizePresetId(raw: string | null | undefined): PresetId {
-  if (raw && CURATED_PRESETS.some((p) => p.id === raw)) {
-    return raw as PresetId
-  }
-  return 'brandbook-olive'
+  return getPresetById(raw).id
 }
 
 // Accept partial objects from older campaigns, but never issue against an unreadable offer.
@@ -482,6 +479,7 @@ export function buildPublicCampaignDTO(
     themePreset: presetId,
     appearance: {
       mechanic: appearance.mechanic,
+      headerStyle: appearance.headerStyle,
       rimStyle: appearance.rimStyle,
       textMode: appearance.textMode,
       giftMethod: appearance.giftMethod,
@@ -492,9 +490,7 @@ export function buildPublicCampaignDTO(
       headline: appearance.headline,
       ctaLabel: appearance.ctaLabel,
       showLogo: appearance.showLogo,
-      accentColor: appearance.accentColor,
       backgroundImagePath: appearance.backgroundImagePath ?? null,
-      backgroundOverlay: appearance.backgroundOverlay,
       logoImagePath: appearance.logoImagePath ?? null,
       ogImagePath: appearance.ogImagePath ?? null,
       metaTitle: appearance.metaTitle || `${appearance.headline} — Re’Me Clinic`,

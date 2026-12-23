@@ -160,7 +160,7 @@ const showTildaMockup = import.meta.dev
         v-if="!isPublished"
         class="rounded-control border border-status-warning-border bg-status-warning-bg px-3.5 py-2.5 text-label text-status-warning"
       >
-        Акция пока в черновике. Опубликуйте её, чтобы ссылка и QR-код открывались у пациентов.
+        Акция пока в черновике. Опубликуйте её, чтобы ссылка и QR-код открывались у гостей.
       </div>
 
       <UiTabs
@@ -184,7 +184,7 @@ const showTildaMockup = import.meta.dev
           label="Метка канала"
           optional-label="необязательно"
           placeholder="Например: tilda_banner"
-          hint="Позволяет видеть в разделе «Аналитика», откуда пришли участники."
+          hint="Позволяет видеть в разделе «Аналитика», откуда пришли гости."
           autocomplete="off"
           :spellcheck="false"
         />
@@ -258,7 +258,7 @@ const showTildaMockup = import.meta.dev
           class="border-t border-border pt-4 text-label leading-relaxed"
         >
           Вставьте ссылку в настройки кнопки или баннера в Tilda и опубликуйте страницу. При смене
-          призов ссылка останется прежней.
+          подарков ссылка останется прежней.
         </div>
       </div>
 
@@ -338,9 +338,7 @@ const showTildaMockup = import.meta.dev
           <UiButton variant="primary" @click="copyValue">
             <Check v-if="copyStatus === 'copied'" aria-hidden="true" class="size-4" />
             <Code2 v-else aria-hidden="true" class="size-4" />
-            <span>{{
-              copyStatus === 'copied' ? 'Код скопирован' : 'Копировать код для T123'
-            }}</span>
+            <span>{{ copyStatus === 'copied' ? 'Скопировано' : 'Копировать код для T123' }}</span>
           </UiButton>
 
           <NuxtLink

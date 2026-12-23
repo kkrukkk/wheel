@@ -1,15 +1,8 @@
 import { channelLabels } from '../../shared/domain/gift-delivery'
-import type { LeadListItemDTO } from '../../shared/schemas/admin'
-import { z } from 'zod'
-import { FOLLOW_UP_STATUSES } from '../../shared/constants/domain'
+import type { LeadFilters, LeadListItemDTO } from '../../shared/schemas/admin'
 import type { SqliteClient } from '../db/client'
 import { getEffectiveEntitlementStatus } from '../../shared/domain/entitlement-state'
-import {
-  formatMskDateTimeRu,
-  mskDateEndInclusiveMs,
-  mskDateStartMs,
-  parseRuOrIsoDateToYmd,
-} from '../../shared/domain/msk'
+import { formatMskDateTimeRu, mskDateEndInclusiveMs, mskDateStartMs } from '../../shared/domain/msk'
 import { extractLookupPhoneDigits, formatPhoneDisplay } from '../../shared/domain/phone'
 import { safeJsonParse, type DbEntitlementRow, type FrozenTermsSnapshot } from './campaign-mapper'
 
@@ -17,30 +10,10 @@ import { safeJsonParse, type DbEntitlementRow, type FrozenTermsSnapshot } from '
 // shared words like «Консультация» in every certificate's eligible services.
 const PRIZE_TEXT = `ulower(COALESCE(json_extract(e.terms_snapshot_json, '$.shortLabel'), '') || ' ' || COALESCE(json_extract(e.terms_snapshot_json, '$.fullTitle'), '') || ' ' || COALESCE(json_extract(e.terms_snapshot_json, '$.serviceLine'), ''))`
 
-export const leadFilters = z
-  .strictObject({
-    search: z.string().trim().max(150).optional(),
-    campaignId: z.string().max(100).optional(),
-    status: z.enum(['ALL', 'ISSUED', 'EXPIRED', 'REDEEMED', 'VOIDED']).optional(),
-    followUpStatus: z.enum(['ALL', ...FOLLOW_UP_STATUSES]).optional(),
-    tgFailed: z.literal('1').optional(),
-    from: z.iso.date().optional(),
-    to: z.iso.date().optional(),
-    page: z.number().int().min(1).default(1),
-    pageSize: z.number().int().min(1).max(500).default(20),
-  })
-  .refine(
-    ({ from, to }) => !from || !to || from <= to,
-    'Проверьте даты начала и окончания периода.'
-  )
-  .transform(({ tgFailed, from, to, ...q }) => ({
-    ...q,
-    onlyTelegramFailed: tgFailed === '1',
-    fromDate: from,
-    toDate: to,
-  }))
+export type LeadQueryFilters = Partial<LeadFilters>
 
-export type LeadQueryFilters = Partial<z.output<typeof leadFilters>>
+// A redemption confirms the visit even if the marketer hasn't updated the lead yet.
+export const CONFIRMED_VISIT = "(l.follow_up_status = 'WON' OR e.status = 'REDEEMED')"
 
 interface LeadJoinedRow {
   lead_id: string
@@ -56,7 +29,7 @@ interface LeadJoinedRow {
   follow_up_note: string | null
   attribution_json: string
   erased_at_ms: number | null
-  lead_created_at_ms: number
+  issued_at_ms: number
   entitlement_id: string
   code: string
   code_mode: 'AUTO_GENERATED' | 'STATIC'
@@ -76,7 +49,7 @@ const failedNotification = `l.erased_at_ms IS NULL AND EXISTS (
 
 function leadSelection(filters: LeadQueryFilters) {
   const nowMs = Date.now()
-  const where: string[] = ['1 = 1']
+  const where: string[] = []
   const params: unknown[] = []
 
   if (filters.campaignId && filters.campaignId !== 'ALL') {
@@ -84,12 +57,20 @@ function leadSelection(filters: LeadQueryFilters) {
     params.push(filters.campaignId)
   }
 
-  if (filters.followUpStatus && filters.followUpStatus !== 'ALL') {
+  if (filters.followUpStatus === 'OPEN') {
+    // Nobody to book once the gift is used, cancelled or expired, whatever stage the lead was left at.
+    where.push(
+      "l.follow_up_status IN ('NEW','CONTACTED') AND e.status = 'ISSUED' AND e.expires_at_ms >= ?"
+    )
+    params.push(nowMs)
+  } else if (filters.followUpStatus && filters.followUpStatus !== 'ALL') {
     where.push('l.follow_up_status = ?')
     params.push(filters.followUpStatus)
   }
 
-  if (filters.status && filters.status !== 'ALL') {
+  if (filters.dateBy === 'redeemed') {
+    where.push("e.status = 'REDEEMED' AND e.redeemed_at_ms IS NOT NULL")
+  } else if (filters.status && filters.status !== 'ALL') {
     if (filters.status === 'EXPIRED') {
       where.push("e.status = 'ISSUED' AND e.expires_at_ms < ?")
       params.push(nowMs)
@@ -102,17 +83,22 @@ function leadSelection(filters: LeadQueryFilters) {
     }
   }
 
-  if (filters.onlyTelegramFailed) where.push(failedNotification)
+  if (filters.visited) where.push(CONFIRMED_VISIT)
+  if (filters.tgFailed) where.push(failedNotification)
 
-  const fromYmd = parseRuOrIsoDateToYmd(filters.fromDate)
-  if (fromYmd) {
-    where.push('l.created_at_ms >= ?')
-    params.push(mskDateStartMs(fromYmd))
+  const dateColumn = {
+    issued: 'e.created_at_ms',
+    redeemed: 'e.redeemed_at_ms',
+    expires: 'e.expires_at_ms',
+  }[filters.dateBy ?? 'issued']
+  const orderBy = dateColumn + (filters.dateBy === 'expires' ? ' ASC' : ' DESC')
+  if (filters.from) {
+    where.push(dateColumn + ' >= ?')
+    params.push(mskDateStartMs(filters.from))
   }
-  const toYmd = parseRuOrIsoDateToYmd(filters.toDate)
-  if (toYmd) {
-    where.push('l.created_at_ms <= ?')
-    params.push(mskDateEndInclusiveMs(toYmd))
+  if (filters.to) {
+    where.push(dateColumn + ' <= ?')
+    params.push(mskDateEndInclusiveMs(filters.to))
   }
 
   const rawSearch = (filters.search || '').trim()
@@ -128,7 +114,13 @@ function leadSelection(filters: LeadQueryFilters) {
     if (includePhone) params.push(digits)
   }
 
-  return { whereSql: where.join(' AND '), params, nowMs }
+  return {
+    whereSql: where.join(' AND ') || '1 = 1',
+    filtered: where.length > 0,
+    orderBy,
+    params,
+    nowMs,
+  }
 }
 
 export function queryLeads(sqlite: SqliteClient, filters: LeadQueryFilters) {
@@ -158,12 +150,13 @@ export function queryLeads(sqlite: SqliteClient, filters: LeadQueryFilters) {
 
 // One SQLite statement gives the entire export one snapshot. No counts or repeated OFFSET scans.
 export function leadsForExport(sqlite: SqliteClient, filters: LeadQueryFilters) {
-  return readLeads(sqlite, leadSelection(filters), -1, 0)
+  const selection = leadSelection(filters)
+  return { items: readLeads(sqlite, selection, -1, 0), filtered: selection.filtered }
 }
 
 function* readLeads(
   sqlite: SqliteClient,
-  { whereSql, params, nowMs }: ReturnType<typeof leadSelection>,
+  { whereSql, orderBy, params, nowMs }: ReturnType<typeof leadSelection>,
   pageSize: number,
   offset: number
 ): Generator<LeadListItemDTO> {
@@ -183,7 +176,7 @@ function* readLeads(
          l.follow_up_note,
          l.attribution_json,
          l.erased_at_ms,
-         l.created_at_ms AS lead_created_at_ms,
+         e.created_at_ms AS issued_at_ms,
          e.id AS entitlement_id,
          e.code,
          e.code_mode,
@@ -200,7 +193,7 @@ function* readLeads(
        JOIN campaigns c ON c.id = l.campaign_id
        LEFT JOIN user u ON u.id = e.redeemed_by_user_id
        WHERE ${whereSql}
-       ORDER BY l.created_at_ms DESC,l.id
+       ORDER BY ${orderBy},l.id
        LIMIT ? OFFSET ?`
     )
     .iterate(...params, pageSize, offset) as Iterable<LeadJoinedRow>
@@ -239,9 +232,9 @@ function* readLeads(
       status: getEffectiveEntitlementStatus(r.entitlement_status, r.expires_at_ms, nowMs),
       followUpStatus: r.follow_up_status,
       staffNote: r.follow_up_note || '',
-      issuedAtMsk: formatMskDateTimeRu(r.lead_created_at_ms),
+      issuedAtMsk: formatMskDateTimeRu(r.issued_at_ms),
       expiresAtMsk: formatMskDateTimeRu(r.expires_at_ms),
-      redeemedAtMsk: r.redeemed_at_ms ? formatMskDateTimeRu(r.redeemed_at_ms) : null,
+      redeemedAtMsk: r.redeemed_at_ms !== null ? formatMskDateTimeRu(r.redeemed_at_ms) : null,
       redeemedBy: r.redeemed_by_name || null,
       voidReason: r.void_reason || null,
       telegramStatus: (r.tg_status as LeadListItemDTO['telegramStatus']) || 'NONE',

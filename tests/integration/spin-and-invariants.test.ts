@@ -256,6 +256,10 @@ describe('Core Prize Integrity, Transactional & 152-FZ Invariants (AT-01..AT-15,
           now + 2
         )
         expect(hold.ok).toBe(variant === 'spin_first')
+        if (hold.ok) {
+          markJourney(db, c, journey, now + 2, 'landed')
+          expect(readCohorts(db, range).kpis).toMatchObject({ unclaimed: 1, cohortIssued: 0 })
+        }
         const result = executeAtomicSpin(
           db,
           {
@@ -305,7 +309,12 @@ describe('Core Prize Integrity, Transactional & 152-FZ Invariants (AT-01..AT-15,
         expect(report.comparisons).toEqual([
           { revision: c.offer_revision, mode: variant, entries: 1, issued: 1, redeemed: 1 },
         ])
-        expect(report.cohorts[0]).toMatchObject({ landed: 1, copied: 1, downloaded: 1 })
+        expect(report.cohorts[0]).toMatchObject({
+          landed: 1,
+          unclaimed: 0,
+          copied: 1,
+          downloaded: 1,
+        })
         expect(readAnalyticsOverview(db, { ...range, campaignId: null }).comparisons).toEqual([])
       } finally {
         db.close()

@@ -1,5 +1,5 @@
 import { changeMechanic } from '../../shared/domain/mechanic'
-import { campaignPreview } from '../../app/utils/campaignPreview'
+import { campaignPreview, campaignPreviewSectors } from '../../app/utils/campaignPreview'
 import { describe, expect, it } from 'vitest'
 import {
   appearanceConfigSchema,
@@ -64,7 +64,7 @@ function buildValidCampaignPayload(): CampaignEditorPayload {
 it('previews exhausted stock on a two-prize draft without mutating either gift', () => {
   const draft = buildValidCampaignPayload()
   draft.sectors = draft.sectors.slice(0, 2)
-  const preview = campaignPreview(draft, 'example', 'DRAFT', true)
+  const preview = campaignPreview(draft, 'example', 'DRAFT', campaignPreviewSectors(draft, true))
   expect(preview.sectors.map((s) => s.isDepleted)).toEqual([false, true])
   expect(campaignPreview(draft, 'example', 'DRAFT').sectors.every((s) => !s.isDepleted)).toBe(true)
 })
@@ -247,40 +247,37 @@ describe('Campaign publish & live-edit validator (AT-03, AT-09, INV-8.2, INV-10.
     )
   })
 
+  it('asks to announce a minimum bill before a guest leaves the phone number', () => {
+    const payload = buildValidCampaignPayload()
+    const asks = () =>
+      validateCampaignConfig(payload).warnings.some((w) => w.code === 'MIN_CHECK_NOT_ANNOUNCED')
+    payload.legal.rulesUrl = payload.legal.rulesSummaryText = ''
+    payload.sectors[0]!.minCheckRub = 18000
+    expect(asks()).toBe(true)
+    payload.legal.rulesSummaryText = 'Скидку можно использовать при чеке от 18 000 ₽.'
+    expect(asks()).toBe(false)
+  })
+
   it('warns once about prize names a phone wheel can only show small or cut', () => {
     const starter = validateCampaignConfig(buildValidCampaignPayload())
     expect(starter.warnings.some((w) => w.code === 'WHEEL_LABEL_CRAMPED')).toBe(false)
 
     const payload = buildValidCampaignPayload()
+    // «Биоревитализация лица» is long but still reads: it breaks into three lines.
     payload.sectors[0]!.shortLabel = 'Биоревитализация лица'
-    payload.sectors[1]!.shortLabel = 'Профессиональная чистка'
+    payload.sectors[1]!.shortLabel = 'Профессиональная ультразвуковая чистка'
     const res = validateCampaignConfig(payload)
     const cramped = res.warnings.filter((w) => w.code === 'WHEEL_LABEL_CRAMPED')
     expect(cramped).toHaveLength(1)
-    expect(cramped[0]!.message).toContain('«Профессиональная чистка»')
+    expect(cramped[0]!.message).toContain('«Профессиональная ультразвуковая чистка»')
     expect(res.ready).toBe(true)
   })
 
-  it('measures cramped names in the label layout the wheel really uses', () => {
-    const payload = buildValidCampaignPayload()
-    payload.sectors[0]!.shortLabel = 'Мезолифт'
-    const crampedIn = (textMode: 'auto' | 'tangential' | 'radial') => {
-      payload.appearance.textMode = textMode
-      return validateCampaignConfig(payload).warnings.some((w) => w.code === 'WHEEL_LABEL_CRAMPED')
-    }
-    // The widened single-line chord fits a short word without a numbered fallback.
-    expect(crampedIn('tangential')).toBe(false)
-    payload.sectors[0]!.shortLabel = 'Массаж шеи'
-    expect(crampedIn('tangential')).toBe(true)
-    expect(crampedIn('radial')).toBe(false)
-    expect(crampedIn('auto')).toBe(false)
-    payload.sectors[0]!.shortLabel = 'Биоревитализация'
-    expect(crampedIn('auto')).toBe(true)
-
+  it('does not warn about names the guest never sees', () => {
     // Under AUTO_HIDE, depleted sectors hidden from patients do not trigger the wheel warning.
     const autoHide = buildValidCampaignPayload()
     autoHide.exhaustedSectorMode = 'AUTO_HIDE'
-    autoHide.sectors[0]!.shortLabel = 'Профессиональная чистка'
+    autoHide.sectors[0]!.shortLabel = 'Профессиональная ультразвуковая чистка'
     autoHide.sectors[0]!.stockCap = 1
     autoHide.sectors[0]!.issuedCount = 1
     expect(
@@ -381,7 +378,19 @@ describe('Campaign publish & live-edit validator (AT-03, AT-09, INV-8.2, INV-10.
       mechanic: 'scratch',
       ctaLabel: 'Мой подарок',
       metaTitle: 'День клиники',
-      metaDescription: expect.stringContaining('Сотрите'),
+      metaDescription: expect.stringContaining('три одинаковых'),
+    })
+  })
+
+  it.each([
+    ['lotto', 'Открыть окошко'],
+    ['scratch', 'Получить открытку'],
+  ])('opens a campaign saved with the retired %s as the scratch card', (mechanic, ctaLabel) => {
+    const saved = { mechanic, metaTitle: 'День клиники', ctaLabel }
+    expect(appearanceConfigSchema.parse(saved)).toMatchObject({
+      mechanic: 'scratch',
+      metaTitle: 'День клиники',
+      ctaLabel: 'Узнать подарок',
     })
   })
 
@@ -394,8 +403,9 @@ describe('Campaign publish & live-edit validator (AT-03, AT-09, INV-8.2, INV-10.
       expect(parsed.data?.pageLayout).toBe(pageLayout)
       expect(parsed.data?.headline).toBe('Старая акция')
     }
-    expect(appearanceConfigSchema.parse({}).backgroundOverlay).toBe(true)
-    expect(appearanceConfigSchema.parse({ backgroundOverlay: false }).backgroundOverlay).toBe(false)
+    // Campaigns saved before the redesign still open with the settings it has dropped.
+    for (const retired of [{ backgroundOverlay: false }, { textMode: 'radial' }])
+      expect(appearanceConfigSchema.safeParse(retired).success).toBe(true)
 
     expect(resultConfigSchema.parse({ showResultQr: true, showSaveCertificate: true })).toEqual(
       resultConfigSchema.parse({})

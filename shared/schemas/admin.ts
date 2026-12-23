@@ -1,5 +1,6 @@
 import type { GiftChannel } from '../domain/gift-delivery'
 import { z } from 'zod'
+import { parseRuOrIsoDateToYmd } from '../domain/msk'
 import { normalizePhoneToE164 } from '../domain/phone'
 import { normalizeTelegramChatIds } from '../domain/telegram'
 import {
@@ -36,6 +37,51 @@ export const updateLeadFollowUpSchema = z.object({
   followUpStatus: z.enum(FOLLOW_UP_STATUSES).optional(),
   followUpNote: z.enum(['', ...CONTACT_NOTES]).optional(),
 })
+
+const mskDate = z.iso.date().refine((value) => parseRuOrIsoDateToYmd(value) !== null)
+
+const reportDate = z.string().trim().transform(parseRuOrIsoDateToYmd).pipe(z.string())
+export const analyticsFilter = z
+  .strictObject({
+    campaignId: z.string().trim().min(1).max(100).optional(),
+    period: z.enum(['today', '7d', '30d', 'all']).default('30d'),
+    from: reportDate.optional(),
+    to: reportDate.optional(),
+  })
+  .refine(({ from, to }) => !from || !to || from <= to)
+
+export const leadPeriodSchema = z
+  .strictObject({
+    dateBy: z.enum(['issued', 'redeemed', 'expires']).default('issued'),
+    from: mskDate.optional(),
+    to: mskDate.optional(),
+  })
+  .refine(
+    ({ from, to }) => !from || !to || from <= to,
+    'Начало периода должно быть не позже окончания.'
+  )
+
+export type LeadPeriod = z.output<typeof leadPeriodSchema>
+
+// The same closed set of filters drives the queue and both financial exports.
+export const leadFilters = leadPeriodSchema
+  .safeExtend({
+    search: z.string().trim().max(150).optional(),
+    campaignId: z.string().trim().min(1).max(100).optional(),
+    status: z.enum(['ALL', 'ISSUED', 'EXPIRED', 'REDEEMED', 'VOIDED']).optional(),
+    followUpStatus: z.enum(['ALL', 'OPEN', ...FOLLOW_UP_STATUSES]).optional(),
+    visited: z.literal('1').optional(),
+    tgFailed: z.literal('1').optional(),
+    page: z.number().int().min(1).default(1),
+    pageSize: z.number().int().min(1).max(500).default(20),
+  })
+  .refine(
+    ({ dateBy, status }) =>
+      dateBy !== 'redeemed' || !status || status === 'ALL' || status === 'REDEEMED',
+    'У погашений можно выбрать только погашенные сертификаты.'
+  )
+
+export type LeadFilters = z.output<typeof leadFilters>
 
 export const settingsRevisionSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
@@ -104,7 +150,7 @@ export const dsarPhoneLookupSchema = z.object({
     .transform((raw, ctx) => {
       const phone = normalizePhoneToE164(raw)
       if (phone) return phone
-      ctx.addIssue({ code: 'custom', message: 'Введите полный номер телефона пациента.' })
+      ctx.addIssue({ code: 'custom', message: 'Введите полный номер телефона гостя.' })
       return z.NEVER
     }),
 })

@@ -178,7 +178,7 @@ function messageButtons(message: GiftMessage, telegram: boolean) {
       [decisionButton('accept')],
       [decisionButton('decline')],
     ]
-  const text = 'Скопировать промокод'
+  const text = 'Копировать промокод'
   return [
     ...(code
       ? [

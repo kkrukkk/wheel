@@ -17,6 +17,8 @@ const { defaultFormFields, buildDefaultAppearance, buildDefaultLegal, buildDefau
   await import('../shared/schemas/campaign.ts')
 const { DEMO_SQNS_URL: defaultSqns } = await import('../shared/constants/clinic.ts')
 const { getPresetById } = await import('../shared/constants/presets.ts')
+const { backdropPath, presetBackdrop } = await import('../shared/constants/campaign-art.ts')
+const { wheelColors } = await import('../shared/domain/wheel.ts')
 
 const { dbPath, admin, reception } = developmentSettings()
 const reset = process.argv.includes('--reset') || process.env.SEED_RESET === '1'
@@ -143,10 +145,8 @@ try {
       hardCutoff,
       preset,
       appearance: JSON.stringify({
-        ...buildDefaultAppearance(preset),
-        metaTitle: 'Колесо подарков Re’Me Clinic',
-        metaDescription:
-          'Подарочный сертификат на процедуры клиники эстетической медицины Re’Me Clinic.',
+        ...buildDefaultAppearance(preset, appearance.mechanic),
+        backgroundImagePath: backdropPath(presetBackdrop(preset).id),
         ...appearance,
       }),
       form: JSON.stringify(form),
@@ -156,7 +156,7 @@ try {
       adminId,
       createdAtMs,
     })
-    const palette = getPresetById(preset).wedgePalette
+    const palette = wheelColors(getPresetById(preset).wheel, sectors.length)
     sectors.forEach((s, idx) => {
       insSector.run(
         s.id ?? `${id}-${idx}`,
@@ -164,7 +164,7 @@ try {
         idx,
         s.shortLabel,
         s.fullTitle,
-        palette[idx % palette.length],
+        palette[idx],
         s.prizeType,
         JSON.stringify({ ...s.payload, featured: slug === 'first-visit' && idx === 1 }),
         JSON.stringify(s.rules),
@@ -213,10 +213,10 @@ try {
       slug: 'bellarti-winter',
       name: 'BELLARTI «Белая коза» — зимняя акция',
       status: 'ACTIVE',
-      preset: 'brandbook-olive',
+      preset: 'reme-graphite',
       appearance: {
         headline: 'Подарки к вашему визиту',
-        backgroundImagePath: '/campaign-art/arch.webp',
+        backgroundImagePath: '/campaign-art/pearls.webp',
       },
       result: { sqnsBookingUrl: `${defaultSqns}#/combo/bellarti` },
       startsAtMs: now - DAY,
@@ -251,7 +251,7 @@ try {
             '45 минут авторского массажа лица, шеи и декольте в подарок'
           ),
           fullTitle: '45 минут авторского массажа лица, шеи и декольте в подарок',
-          rules: rules('Авторский массаж лица и шеи'),
+          rules: rules('Авторский массаж лица, шеи и декольте'),
           weight: 18,
           stockCap: 15,
           lowStockThreshold: 3,
@@ -292,7 +292,7 @@ try {
       slug: 'spring-care',
       name: 'Весенние уходовые программы',
       status: 'DRAFT',
-      preset: 'warm-travertine',
+      preset: 'amethyst',
       appearance: {
         headline: 'Весна для вашей кожи',
         subtitle: 'Подарок на уходовые программы Re’Me Clinic',
@@ -343,12 +343,11 @@ try {
       slug: 'first-visit',
       name: 'Подарок к первому визиту',
       status: 'ACTIVE',
-      preset: 'botanical-sage',
+      preset: 'malachite',
       appearance: {
         pageLayout: 'spin_first',
         allowRespin: true,
         headline: 'Подарок к первому визиту',
-        backgroundImagePath: '/campaign-art/eucalyptus.webp',
         subtitle: 'Оставьте номер, и колесо выберет ваш подарок.',
       },
       startsAtMs: now - 12 * DAY,
@@ -422,6 +421,7 @@ try {
         status: 'PAUSED',
         preset: 'mineral-fig',
         appearance: {
+          mechanic: 'scratch',
           headline: 'Вечер красоты в Re’Me',
           subtitle: 'Подарки гостям закрытого вечера клиники',
         },
@@ -442,7 +442,7 @@ try {
           {
             ...gift('Массаж', 'Массаж лица 45 мин', '45 минут', '45 минут авторского массажа лица'),
             fullTitle: '45 минут авторского массажа лица в подарок',
-            rules: rules('Авторский массаж лица и шеи'),
+            rules: rules('Авторский массаж лица, шеи и декольте'),
             weight: 25,
             stockCap: 20,
             lowStockThreshold: 3,
@@ -472,7 +472,7 @@ try {
         slug: 'morpheus-autumn',
         name: 'Morpheus8 — осенний курс',
         status: 'ENDED',
-        preset: 'warm-terracotta',
+        preset: 'reme-graphite',
         appearance: {
           headline: 'Осенний курс Morpheus8',
           subtitle: 'Подарки к курсу RF-лифтинга',
@@ -533,8 +533,9 @@ try {
         slug: 'open-days',
         name: 'Дни открытых дверей Re’Me Clinic: консультация косметолога, диагностика кожи и подарки к первой процедуре',
         status: 'ACTIVE',
-        preset: 'warm-travertine',
+        preset: 'cherry-velvet',
         appearance: {
+          mechanic: 'envelope',
           headline: 'Дни открытых дверей',
           subtitle:
             'Один промокод для всех гостей: администратор найдёт подарок по номеру телефона.',

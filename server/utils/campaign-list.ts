@@ -1,8 +1,17 @@
 import type { WheelRimStyle } from '../../shared/constants/presets'
+import { appearanceConfigSchema } from '../../shared/schemas/campaign'
 import type { SqliteClient } from '../db/client'
-import { formatMskDateTimeRu, formatMskDateRu } from '../../shared/domain/msk'
+import {
+  DAY_MS,
+  formatMskDateTimeRu,
+  formatMskDateRu,
+  formatMskDateYmd,
+  mskDateStartMs,
+} from '../../shared/domain/msk'
+import type { CampaignRow } from '../../shared/domain/campaign-row'
 import {
   campaignEndLabel,
+  campaignEndMs,
   issuanceWindow,
   formatValidityDisplay,
   normalizePresetId,
@@ -20,6 +29,10 @@ const pageSize = 20
 const appearanceJson =
   'CASE WHEN json_valid(appearance_config_json) THEN appearance_config_json END'
 const matchesSearch = "(@q='' OR instr(ulower(name),@q)>0 OR instr(slug,@q)>0)"
+
+/** Whole Moscow days up to the last one: 0 while it goes on. */
+const daysLeft = (end: number | null, today: number) =>
+  end === null ? null : Math.max(0, Math.floor((end - today) / DAY_MS))
 
 export function listAdminCampaigns(
   sqlite: SqliteClient,
@@ -60,7 +73,8 @@ export function listAdminCampaigns(
       AND ${matchesSearch}
     ORDER BY priority,updated_at_ms DESC,id LIMIT @pageSize OFFSET @offset
   )
-  SELECT c.*,coalesce(e.spins,0) AS spins,coalesce(e.redeemed,0) AS redeemed,coalesce(t.failed,0) AS failed
+  SELECT c.*,coalesce(e.spins,0) AS spins,coalesce(e.redeemed,0) AS redeemed,coalesce(t.failed,0) AS failed,
+    c.name IN (SELECT name FROM campaigns GROUP BY name HAVING count(*)>1) AS duplicate_name
   FROM visible c
   LEFT JOIN (SELECT campaign_id,count(*) spins,sum(status='REDEEMED') redeemed
     FROM entitlements WHERE campaign_id IN (SELECT id FROM visible) GROUP BY campaign_id) e ON e.campaign_id=c.id
@@ -71,6 +85,7 @@ export function listAdminCampaigns(
     )
     .all({ status, q, pageSize, offset: (page - 1) * pageSize }) as (DbCampaignRow & {
     spins: number
+    duplicate_name: number
     redeemed: number
     failed: number
     pending: number
@@ -93,13 +108,15 @@ export function listAdminCampaigns(
     shortLabel: string
     colorHex: string
     featured: number | null
+    status: 'ACTIVE'
     weight: number
     stockCap: number | null
     issuedCount: number
     lowStockThreshold: number
   }[]
   const byCampaign = Map.groupBy(sectors, (s) => s.campaign_id)
-  const campaigns = rows.map((row) => ({
+  const today = mskDateStartMs(formatMskDateYmd(nowMs))
+  const campaigns = rows.map((row): CampaignRow => ({
     id: row.id,
     editRevision: row.edit_revision,
     status: row.status,
@@ -107,10 +124,12 @@ export function listAdminCampaigns(
     publishedRevision: row.published_at_ms === null ? null : row.offer_revision,
     isArchived: !!row.is_archived,
     hasPendingDraft: !!row.pending,
+    hasDuplicateName: !!row.duplicate_name,
     updatedAtLabel: formatMskDateTimeRu(row.updated_at_ms),
     updatedAtMs: row.updated_at_ms,
     startsAtLabel: row.starts_at_ms ? formatMskDateRu(row.starts_at_ms) : 'Не задан',
     endsAtLabel: campaignEndLabel(row),
+    endsInDays: daysLeft(campaignEndMs(row), today),
     expiresDisplay: formatValidityDisplay(row),
     spinsCount: row.spins,
     redeemedCount: row.redeemed,
@@ -120,11 +139,11 @@ export function listAdminCampaigns(
       slug: row.slug,
       presetId: normalizePresetId(row.theme_preset),
       background: row.backdrop,
-      mechanic: row.mechanic ?? 'wheel',
+      mechanic: appearanceConfigSchema.shape.mechanic.parse(row.mechanic ?? undefined),
       rimStyle: row.rimStyle ?? undefined,
       compareLayouts: row.comparison === 1,
       allowRespin: row.respin === 1,
-      sectors: (byCampaign.get(row.id) ?? []).map(({ featured, ...sector }) => ({
+      sectors: (byCampaign.get(row.id) ?? []).map(({ featured, campaign_id: _, ...sector }) => ({
         ...sector,
         featured: featured === 1,
       })),

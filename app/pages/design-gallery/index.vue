@@ -33,12 +33,14 @@ import UiTabs from '~/components/ui/UiTabs.vue'
 import UiTextarea from '~/components/ui/UiTextarea.vue'
 import { useToast } from '~/composables/useToast'
 import {
-  CURATED_PRESETS,
+  availablePresets,
   getPresetById,
+  PRESET_IDS,
   type CampaignViewModel,
   type EntitlementStatus,
   type PublicScreenState,
 } from '~~/shared/constants/presets'
+import { wheelColors } from '~~/shared/domain/wheel'
 
 definePageMeta({ layout: false })
 useSeoMeta({ title: 'Компоненты Re’Me Clinic', robots: 'noindex, nofollow' })
@@ -109,7 +111,7 @@ const viewMenu = computed<MenuItem[]>(() => [
     label: 'Колесо',
     checked: screenState.value === 'wheel',
     radio: true,
-    heading: 'Экран пациента',
+    heading: 'Экран гостя',
   },
   { id: 'result', label: 'Сертификат', checked: screenState.value === 'result', radio: true },
 ])
@@ -118,15 +120,15 @@ function onRowMenu(id: string) {
   lastMenuAction.value = rowMenu.find((item) => item.id === id)?.label ?? id
   if (id === 'end') endDialogOpen.value = true
 }
-const presetId = ref('brandbook-olive')
+const presetId = ref<string>(PRESET_IDS[0])
 const screenState = ref<PublicScreenState>('wheel')
 const resultStatus = ref<EntitlementStatus>('ISSUED')
 const viewport = ref<PreviewViewport>('desktop')
 const sectorCount = ref('6')
-const presetOptions = CURATED_PRESETS.map(({ id, name }) => ({ value: id, label: name }))
+const presetOptions = availablePresets().map(({ id, name }) => ({ value: id, label: name }))
 const sectorOptions = ['2', '6', '8', '12'].map((count) => ({ value: count, label: count }))
 const examplePrizes = [6000, 4000, 3000, 2000, 1500, 1000, 900, 800, 700, 600, 500, 300]
-// Long names exercise the numbered fallback at the minimum readable font size.
+// Long names exercise line breaks and the smallest readable size.
 const exampleServices = [
   'Консультация',
   'Биоревитализация',
@@ -145,6 +147,7 @@ const labelSet = ref<'amounts' | 'services'>('amounts')
 
 const campaign = computed<CampaignViewModel>(() => {
   const preset = getPresetById(presetId.value)
+  const colors = wheelColors(preset.wheel, Number(sectorCount.value))
   return {
     id: 'gallery',
     slug: 'example',
@@ -158,6 +161,7 @@ const campaign = computed<CampaignViewModel>(() => {
     presetId: preset.id,
     backgroundImagePath: backdropPath(presetBackdrop(preset.id).id),
     mechanic: 'wheel',
+    headerStyle: 'plain',
     rimStyle: preset.rimStyle,
     pageLayout: 'form_first',
     headline: 'Подарочный сертификат на уход',
@@ -174,7 +178,7 @@ const campaign = computed<CampaignViewModel>(() => {
           : amount.toLocaleString('ru-RU') + ' ₽',
       fullTitle: 'Сертификат на уходовые процедуры',
       serviceLine: 'на уходовые процедуры',
-      colorHex: preset.wedgePalette[index % preset.wedgePalette.length]!,
+      colorHex: colors[index]!,
       featured: index === 1,
       isDepleted: index === 2,
       probabilityPct: index === 2 ? 0 : 100 / Math.max(1, Number(sectorCount.value) - 1),
@@ -185,7 +189,7 @@ const campaign = computed<CampaignViewModel>(() => {
       {
         id: 'phone',
         key: 'phone',
-        label: 'Номер телефона',
+        label: 'Телефон для сертификата',
         type: 'tel',
         enabled: true,
         required: true,
@@ -202,9 +206,8 @@ const campaign = computed<CampaignViewModel>(() => {
         <h1 class="text-title font-semibold">Компоненты Re’Me Clinic</h1>
         <p class="mt-2 max-w-2xl text-body text-ink-secondary">
           На сенсорных экранах область нажатия составляет минимум 44 px. С мышью на экранах от 1024
-          px высота компактных элементов уменьшается до 36 px. На странице акции высота основной
-          кнопки и кнопки второй попытки от 48 px, при ширине страницы от 68 rem — 52 px. Здесь
-          действует
+          px высота компактных элементов уменьшается до 36 px. На странице акции поля и кнопки не
+          ниже 54 px на любом экране. Здесь действует
           <strong class="font-semibold text-ink" data-testid="density"
             >{{ dense ? 'плотная шкала, 36 px' : 'сенсорная шкала, 44 px' }}.</strong
           >
@@ -309,7 +312,7 @@ const campaign = computed<CampaignViewModel>(() => {
           <UiSwitch
             v-model="alerts"
             label="Уведомления Telegram"
-            description="Без персональных данных пациента."
+            description="Без персональных данных гостя."
           />
           <UiSwitch :model-value="false" label="Недоступный переключатель" disabled />
           <UiDisclosureToggle
@@ -508,7 +511,7 @@ const campaign = computed<CampaignViewModel>(() => {
               { value: 'prestart', label: 'Скоро начнётся' },
               { value: 'paused', label: 'На паузе' },
               { value: 'ended', label: 'Завершена' },
-              { value: 'exhausted', label: 'Призы разобраны' },
+              { value: 'exhausted', label: 'Подарки закончились' },
               { value: 'already-participated', label: 'Повторное участие' },
               { value: 'maintenance', label: 'Временно недоступна' },
             ]"
@@ -528,7 +531,7 @@ const campaign = computed<CampaignViewModel>(() => {
             <UiSelect v-model="sectorCount" label="Секторы" :options="sectorOptions" />
             <UiSelect
               v-model="labelSet"
-              label="Подписи призов"
+              label="Подписи подарков"
               :options="[
                 { value: 'amounts', label: 'Суммы' },
                 { value: 'services', label: 'Названия услуг' },

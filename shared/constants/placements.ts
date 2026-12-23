@@ -31,7 +31,7 @@ export function placementName(source: string) {
   return Object.hasOwn(KNOWN_SOURCES, key) ? KNOWN_SOURCES[key]! : source
 }
 
-export const LINK_CHANNELS = ['telegram', 'vk', 'max', 'whatsapp', 'qr_clinic'].map((value) => ({
+export const LINK_CHANNELS = ['vk', 'max', 'telegram', 'whatsapp', 'qr_clinic'].map((value) => ({
   value,
   label: placementName(value),
 }))

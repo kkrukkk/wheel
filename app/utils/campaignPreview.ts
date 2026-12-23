@@ -18,17 +18,49 @@ export function editorIssuanceEndMs(d: CampaignEditorPayload) {
   return issuanceEndMs(d.endsAtDate ? mskDateEndInclusiveMs(d.endsAtDate) : null, d)
 }
 
+export function campaignPreviewSectors(d: CampaignEditorPayload, simulateDepleted = false) {
+  const active = d.sectors.filter((s) => s.status === 'ACTIVE')
+  const example = simulateDepleted ? active.findLast((s) => !isSectorDepleted(s)) : undefined
+
+  return resolveVisibleWheelSectors(
+    active.map((s) => ({
+      id: sectorKey(s),
+      shortLabel: s.shortLabel,
+      benefitLabel: benefitLabel(sectorBenefit(s), s.shortLabel),
+      featured: s.featured,
+      shortSublabel: s.shortSublabel,
+      fullTitle: s.fullTitle,
+      serviceLine: s.serviceLine || s.fullTitle,
+      colorHex: s.colorHex,
+      iconPath: s.iconPath,
+      weight: s.weight,
+      stockCap: s === example ? s.issuedCount : s.stockCap,
+      issuedCount: s.issuedCount,
+      maxDiscountRub: s.maxDiscountRub,
+      status: s.status,
+      codeMode: s.codeMode,
+      minCheckRub: s.minCheckRub ?? null,
+      eligibleServices: s.eligibleServices || 'Процедуры клиники Re’Me',
+      resultHeadlineOverride: s.resultHeadlineOverride || undefined,
+      resultDescriptionOverride: s.resultDescriptionOverride || undefined,
+      resultImagePath: s.resultImagePath,
+      bookingLabel: s.bookingLabel,
+      sqnsUrlOverride: s.sqnsUrlOverride
+        ? buildSqnsBookingUrl(s.sqnsUrlOverride, d.slug)
+        : undefined,
+    })),
+    d.exhaustedSectorMode
+  )
+}
+
 export function campaignPreview(
   d: CampaignEditorPayload,
   id: string,
   status: CampaignViewModel['status'],
-  simulateDepleted = false
+  sectors = campaignPreviewSectors(d)
 ): CampaignViewModel {
   const expiresDisplay = formatValidityRu(d)
   const endsAtMs = editorIssuanceEndMs(d)
-  const active = d.sectors.filter((s) => s.status === 'ACTIVE')
-  const example = simulateDepleted ? active.findLast((s) => !isSectorDepleted(s)) : undefined
-
   return {
     id: id,
     slug: d.slug,
@@ -42,8 +74,9 @@ export function campaignPreview(
     exhaustedMode: d.exhaustedSectorMode,
     presetId: d.themePreset,
     mechanic: d.appearance.mechanic,
-    rimStyle: d.appearance.rimStyle,
     textMode: d.appearance.textMode,
+    headerStyle: d.appearance.headerStyle,
+    rimStyle: d.appearance.rimStyle,
     ...publicTerms(d.legal),
     previewDocuments: { pdn: d.legal.pdnDocument, rules: d.legal.rulesDocument },
     giftMethod: d.appearance.giftMethod,
@@ -57,39 +90,10 @@ export function campaignPreview(
     sqnsBookingUrl: buildSqnsBookingUrl(d.result.sqnsBookingUrl, d.slug),
     showLogo: d.appearance.showLogo,
     backgroundImagePath: d.appearance.backgroundImagePath ?? null,
-    backgroundOverlay: d.appearance.backgroundOverlay,
     logoImagePath: d.appearance.logoImagePath ?? null,
     customEndedHeadline: d.result.customEndedHeadline,
     customEndedDescription: d.result.customEndedDescription,
-    sectors: resolveVisibleWheelSectors(
-      active.map((s) => ({
-        id: sectorKey(s),
-        shortLabel: s.shortLabel,
-        benefitLabel: benefitLabel(sectorBenefit(s), s.shortLabel),
-        featured: s.featured,
-        shortSublabel: s.shortSublabel,
-        fullTitle: s.fullTitle,
-        serviceLine: s.serviceLine || s.fullTitle,
-        colorHex: s.colorHex,
-        iconPath: s.iconPath,
-        weight: s.weight,
-        stockCap: s === example ? s.issuedCount : s.stockCap,
-        issuedCount: s.issuedCount,
-        maxDiscountRub: s.maxDiscountRub,
-        status: s.status,
-        codeMode: s.codeMode,
-        minCheckRub: s.minCheckRub ?? null,
-        eligibleServices: s.eligibleServices || 'Процедуры клиники Re’Me',
-        resultHeadlineOverride: s.resultHeadlineOverride || undefined,
-        resultDescriptionOverride: s.resultDescriptionOverride || undefined,
-        resultImagePath: s.resultImagePath,
-        bookingLabel: s.bookingLabel,
-        sqnsUrlOverride: s.sqnsUrlOverride
-          ? buildSqnsBookingUrl(s.sqnsUrlOverride, d.slug)
-          : undefined,
-      })),
-      d.exhaustedSectorMode
-    ),
+    sectors,
     formFields: d.form.fields,
   }
 }
@@ -139,7 +143,7 @@ export function firstScreenLabel(appearance: {
     case 'wheel':
       return 'Сначала колесо'
     case 'scratch':
-      return 'Сначала открытка'
+      return 'Сначала скретч-карта'
     case 'envelope':
       return 'Сначала конверт'
     default:

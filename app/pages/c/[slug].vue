@@ -7,6 +7,7 @@ import type { CampaignViewModel, PresetId } from '~~/shared/constants/presets'
 import { formatCampaignCountdownMsk } from '~~/shared/domain/msk'
 import type { EntitlementViewDTO, PublicCampaignDTO, PublicEvent } from '~~/shared/schemas/public'
 import { isCompactCampaignWidth } from '~/utils/campaignLayout'
+import { campaignTheme } from '~/utils/campaignTheme'
 
 definePageMeta({
   layout: false,
@@ -95,20 +96,9 @@ useSeoMeta({
   twitterImage: ogImageUrl,
 })
 
-// Mirror campaign preset onto <html> so embedded pages never expose a mismatched canvas band.
 // UTM and embed variants of one campaign point search engines at the one clean URL.
 useHead({
   link: [{ rel: 'canonical', href: () => `${ogOrigin.value}/c/${slug.value}` }],
-  meta: [
-    {
-      name: 'viewport',
-      content: 'width=device-width, initial-scale=1, viewport-fit=cover',
-    },
-  ],
-  htmlAttrs: {
-    'data-surface': 'campaign',
-    'data-preset': () => publicDto.value?.themePreset || 'brandbook-olive',
-  },
 })
 
 const viewModel = computed<CampaignViewModel | null>(() => {
@@ -130,8 +120,9 @@ const viewModel = computed<CampaignViewModel | null>(() => {
     exhaustedMode: dto.exhaustedSectorMode,
     presetId: dto.themePreset as PresetId,
     mechanic: dto.appearance.mechanic,
-    rimStyle: dto.appearance.rimStyle,
     textMode: dto.appearance.textMode,
+    headerStyle: dto.appearance.headerStyle,
+    rimStyle: dto.appearance.rimStyle,
     ...dto.legal,
     giftMethod: dto.appearance.giftMethod,
     availableBots: dto.appearance.availableBots,
@@ -145,7 +136,6 @@ const viewModel = computed<CampaignViewModel | null>(() => {
     sqnsBookingUrl: dto.result.sqnsBookingUrl,
     showLogo: dto.appearance.showLogo,
     backgroundImagePath: dto.appearance.backgroundImagePath,
-    backgroundOverlay: dto.appearance.backgroundOverlay,
     logoImagePath: dto.appearance.logoImagePath,
     customEndedHeadline: dto.result.customEndedHeadline,
     customEndedDescription: dto.result.customEndedDescription,
@@ -153,6 +143,8 @@ const viewModel = computed<CampaignViewModel | null>(() => {
     formFields: dto.formFields,
   }
 })
+
+useCampaignDocument(computed(() => campaignTheme(null, publicDto.value?.themePreset)))
 
 const campaignContent = useTemplateRef<HTMLElement>('campaignContent')
 const { cookiesReady, cookiesBlocked, storageBlocked } = useCampaignFrame(isEmbed, campaignContent)
@@ -282,7 +274,7 @@ watch(
       <template #action>
         <button
           type="button"
-          class="campaign-cta w-full sm:w-auto"
+          class="campaign-cta"
           :aria-disabled="checkingRecovery || undefined"
           :aria-busy="checkingRecovery || undefined"
           @click="!checkingRecovery && requestRecovery()"
@@ -318,7 +310,7 @@ watch(
       "
     >
       <template #action>
-        <button type="button" class="campaign-cta w-full sm:w-auto" @click="recoveryNotice = null">
+        <button type="button" class="campaign-cta" @click="recoveryNotice = null">
           Вернуться к акции
         </button>
       </template>
@@ -406,7 +398,7 @@ watch(
       <template #action>
         <button
           type="button"
-          class="campaign-cta w-full sm:w-auto"
+          class="campaign-cta"
           :aria-disabled="loadStatus === 'pending' || undefined"
           :aria-busy="loadStatus === 'pending' || undefined"
           @click="loadStatus !== 'pending' && refresh()"
@@ -416,13 +408,7 @@ watch(
       </template>
     </CampaignNotice>
     <!-- Nuxt keeps the previous page while the campaign loads; this canvas is a last resort. -->
-    <div
-      v-else
-      data-surface="campaign"
-      class="min-h-dvh bg-[var(--cmp-canvas)]"
-      aria-busy="true"
-      role="status"
-    >
+    <div v-else class="min-h-dvh" aria-busy="true" role="status">
       <span class="sr-only">Загрузка акции</span>
     </div>
   </div>

@@ -1,13 +1,13 @@
 /** How a guest claims the gift: on the page by phone, or in a Telegram or MAX bot of their choice. */
 export const giftMethods = ['phone', 'messengers'] as const
 export type GiftMethod = (typeof giftMethods)[number]
-export const botChannels = ['telegram', 'max'] as const
+export const botChannels = ['max', 'telegram'] as const
 export type BotChannel = (typeof botChannels)[number]
 /** How a certificate was claimed: on the site by phone or in a bot. */
 export type GiftChannel = 'phone' | BotChannel
 export const giftLabels: Record<GiftMethod, string> = {
   phone: 'По телефону',
-  messengers: 'Telegram и MAX',
+  messengers: 'MAX и Telegram',
 }
 export const botLabels: Record<BotChannel, string> = { telegram: 'Telegram', max: 'MAX' }
 export const channelLabels: Record<GiftChannel, string> = { phone: 'По телефону', ...botLabels }

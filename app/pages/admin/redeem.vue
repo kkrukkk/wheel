@@ -3,6 +3,7 @@ import CertificateStatus from '~/components/admin/CertificateStatus.vue'
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   LoaderCircle,
   Phone,
@@ -12,6 +13,7 @@ import {
 import AdminShell from '~/components/admin/AdminShell.vue'
 import RedeemCertificateCard from '~/components/admin/RedeemCertificateCard.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import UiCheckbox from '~/components/ui/UiCheckbox.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import UiSkeleton from '~/components/ui/UiSkeleton.vue'
 import { extractApiErrorMessage, useStaffAuth } from '~/composables/useStaffAuth'
@@ -47,6 +49,7 @@ const { isAdmin } = useStaffAuth()
 const toast = useToast()
 
 const searchInput = ref<InstanceType<typeof UiInput> | null>(null)
+const phoneInput = ref<InstanceType<typeof UiInput> | null>(null)
 const queryText = ref('')
 const staticPhoneQuery = ref('')
 const searching = ref(false)
@@ -64,9 +67,7 @@ const currentResult = computed(
 )
 const stale = computed(() => searching.value || !currentResult.value)
 
-const showHistorical = ref(false)
 const showShiftLog = ref(false)
-const historicalListId = useId()
 const shiftLogPanelId = useId()
 
 const {
@@ -80,19 +81,17 @@ const {
 
 const shiftItems = computed(() => shiftRes.value?.items ?? [])
 
-const matches = computed(() => result.value?.matches ?? [])
-// A certificate acted on from this screen keeps its place and shows its new status there,
-// instead of jumping to the archive list below.
-const keptInPlace = ref(new Set<string>())
-const activeMatches = computed(() =>
-  matches.value.filter((m) => m.status === 'ISSUED' || keptInPlace.value.has(m.entitlementId))
-)
+/** The server never returns a list of full records: one certificate, or masked candidates. */
+const match = computed(() => result.value?.matches[0])
 const chosenId = ref<string | null>(null)
+const onlyActive = ref(false)
+const candidateList = ref<HTMLElement | null>(null)
+const certificateCard = ref<InstanceType<typeof RedeemCertificateCard> | null>(null)
 watch(
   [query, phone],
   () => {
     chosenId.value = null
-    keptInPlace.value.clear()
+    onlyActive.value = false
   },
   { flush: 'sync' }
 )
@@ -101,24 +100,59 @@ const activeCount = computed(
   () => candidates.value.filter((item) => item.status === 'ISSUED').length
 )
 const ambiguousIds = computed(() => new Set(result.value?.ambiguousIds))
-
-function choose(id: string | null) {
-  chosenId.value = id
-  void executeLookup()
-}
-const historicalMatches = computed(() =>
-  matches.value.filter((m) => m.status !== 'ISSUED' && !keptInPlace.value.has(m.entitlementId))
+const mixedStatuses = computed(
+  () => activeCount.value > 0 && activeCount.value < candidates.value.length
+)
+const visibleCandidates = computed(() =>
+  mixedStatuses.value && onlyActive.value
+    ? candidates.value.filter((item) => item.status === 'ISSUED')
+    : candidates.value
 )
 
+function candidateButtons() {
+  return Array.from(
+    candidateList.value?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []
+  )
+}
+
+function focusLookup() {
+  if (showPhonePrompt.value) phoneInput.value?.focus()
+  else searchInput.value?.focus()
+}
+
+function moveInResults(event: KeyboardEvent, step: 1 | -1) {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const buttons = candidateButtons()
+  if (!buttons.length) return
+  event.preventDefault()
+  const current = buttons.findIndex((el) => el === event.target)
+  if (step === -1 && current === 0) focusLookup()
+  else buttons[current + step]?.focus()
+}
+
+async function choose(id: string | null) {
+  if (stale.value) return
+  const previous = chosenId.value
+  chosenId.value = id
+  await executeLookup()
+  await nextTick()
+  // The user may already be typing a new query while the server rechecks this choice.
+  if (stale.value || lookupError.value || document.activeElement !== document.body) return
+  if (match.value) certificateCard.value?.focusHeadingIfFree()
+  else {
+    const buttons = candidateButtons()
+    const target = buttons.find((button) => button.dataset.candidate === previous) ?? buttons[0]
+    if (target) target.focus()
+    else focusLookup()
+  }
+}
 /** The shared-code prompt belongs to the code it answered, not to whatever is typed now. */
 const showPhonePrompt = computed(
   () => Boolean(result.value?.requirePhoneForStaticCode) && result.value?.query === query.value
 )
 /** A shared code waits for the guest's phone: no list until 4 digits are typed. */
 const awaitingPhone = computed(
-  () =>
-    Boolean(result.value?.requirePhoneForStaticCode) &&
-    extractLookupPhoneDigits(result.value?.phone ?? '').length < 4
+  () => showPhonePrompt.value && extractLookupPhoneDigits(phone.value).length < 4
 )
 const showResults = computed(
   () =>
@@ -132,21 +166,8 @@ const firstLoading = computed(
     searching.value &&
     (!currentResult.value ||
       !result.value ||
-      (matches.value.length === 0 && candidates.value.length === 0 && !awaitingPhone.value))
+      (!match.value && candidates.value.length === 0 && !awaitingPhone.value))
 )
-
-/** Nothing to give: the answer reception needs first, in words, before any detail. */
-const onlyHistorical = computed(
-  () => activeMatches.value.length === 0 && historicalMatches.value.length > 0
-)
-const historicalVerdict = computed(() => {
-  const statuses = new Set(historicalMatches.value.map((m) => m.status))
-  if (statuses.size !== 1) return 'Действующих сертификатов нет'
-  if (statuses.has('REDEEMED')) return 'Подарок уже погашен'
-  if (statuses.has('EXPIRED')) return 'Срок сертификата истёк'
-  if (statuses.has('VOIDED')) return 'Сертификат аннулирован'
-  return 'Действующих сертификатов нет'
-})
 
 const emptyTitle = computed(() => {
   return result.value?.requirePhoneForStaticCode
@@ -155,8 +176,8 @@ const emptyTitle = computed(() => {
 })
 const emptyHint = computed(() =>
   result.value?.requirePhoneForStaticCode
-    ? 'Уточните номер, который пациент указал в акции.'
-    : 'Проверьте код по буквам или найдите пациента по последним 4–7 цифрам телефона.'
+    ? 'Уточните номер, который гость указал в акции.'
+    : 'Проверьте код по буквам или найдите гостя по последним 4 цифрам телефона.'
 )
 
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
@@ -186,9 +207,6 @@ async function executeLookup(background = false) {
     if (lookupRequest !== request) return
     if (answer.candidates?.length) chosenId.value = null
     result.value = { ...answer, phone: submittedPhone }
-    if (background) return
-    showHistorical.value =
-      answer.matches.length > 0 && answer.matches.every((match) => match.status !== 'ISSUED')
   } catch (error) {
     if (lookupRequest !== request || background) return
     // The last answer stays (locked as stale): the shared-code phone field keeps what was typed.
@@ -205,7 +223,8 @@ function scheduleLookup() {
   cancelLookup()
   lookupError.value = null
   // Exact short shared codes remain searchable with Enter or the explicit button.
-  searching.value = !!query.value && (!shortQuery.value || showPhonePrompt.value)
+  searching.value =
+    !!query.value && !awaitingPhone.value && (!shortQuery.value || showPhonePrompt.value)
   if (searching.value) debounceTimer = setTimeout(() => void executeLookup(), 240)
 }
 
@@ -258,9 +277,6 @@ function markRedeemedLocally(
   }
 }
 
-const currentStatus = (entitlementId: string) =>
-  result.value?.matches.find((m) => m.entitlementId === entitlementId)?.status
-
 /** Wait for a read-back, but never longer than `ms`: a slow network must not hold the card. */
 function settleWithin(work: Promise<unknown>, ms: number) {
   return Promise.race([
@@ -270,14 +286,13 @@ function settleWithin(work: Promise<unknown>, ms: number) {
 }
 
 async function redeemCertificate(item: RedeemLookupItem, note: string): Promise<string | null> {
-  keptInPlace.value.add(item.entitlementId)
   const startedFor = query.value
   const startedPhone = phone.value
   // The search changed while the request ran: the card is gone, so the outcome goes to a toast.
   const cardGone = () =>
     query.value !== startedFor ||
     phone.value !== startedPhone ||
-    !result.value?.matches.some((m) => m.entitlementId === item.entitlementId)
+    match.value?.entitlementId !== item.entitlementId
   try {
     const done = await $fetch<{ redeemedAtMsk?: string; redeemedBy?: string }>(
       `/api/admin/entitlements/${item.entitlementId}/redeem`,
@@ -296,12 +311,20 @@ async function redeemCertificate(item: RedeemLookupItem, note: string): Promise<
       return null
     }
     // Now redeemed: the status line says when and by whom, which answers it better than the error.
-    if (currentStatus(item.entitlementId) === 'REDEEMED') {
+    if (match.value?.status === 'REDEEMED') {
       void refreshShift()
       return null
     }
     return `Погашение не подтверждено. ${message}`
   }
+}
+
+/** After a shared code the next thing to type is the phone. */
+async function submitSearch() {
+  if (awaitingPhone.value) return phoneInput.value?.focus()
+  await executeLookup()
+  await nextTick()
+  if (awaitingPhone.value) phoneInput.value?.focus()
 }
 
 onMounted(() => {
@@ -314,7 +337,7 @@ onBeforeUnmount(cancelLookup)
 <template>
   <AdminShell active-section="redeem" narrow page-title="Погашение подарка">
     <!-- Search runs as you type and on Enter; the button is for touch. -->
-    <form @submit.prevent="executeLookup()">
+    <form @submit.prevent="submitSearch" @keydown.down="moveInResults($event, 1)">
       <UiInput
         id="redeem-lookup-input"
         ref="searchInput"
@@ -345,40 +368,39 @@ onBeforeUnmount(cancelLookup)
         </template>
       </UiInput>
 
+      <p v-if="!query" class="mt-2 text-label text-pretty text-ink-secondary">
+        Для общего кода понадобятся последние 4 цифры телефона гостя.
+      </p>
       <p
-        v-if="shortQuery && !currentResult && !searching"
+        v-else-if="shortQuery && !currentResult && !searching"
         role="status"
         class="mt-2 text-label text-pretty text-ink-secondary"
       >
-        Для поиска по телефону введите последние 4–7 цифр. Короткий код подтвердите лупой или Enter.
+        Для поиска по телефону введите последние 4 цифры. Короткий код подтвердите лупой или Enter.
       </p>
 
       <!-- Shared promo code (INV-3.4): the guest's phone picks their certificate. -->
-      <div
-        v-if="result && showPhonePrompt"
-        class="mt-4 rounded-card border border-status-warning-border bg-status-warning-bg p-4"
-      >
-        <p class="flex items-start gap-2 text-body font-semibold text-status-warning">
-          <Phone aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
-          <span>Общий код: уточните телефон</span>
-        </p>
-        <p class="mt-1 text-body text-pretty text-ink">
-          {{ typo('Код') }}
-          <strong class="font-mono tabular-nums wrap-anywhere">{{
-            result.query.toUpperCase()
-          }}</strong>
-          {{
-            typo('может быть у нескольких пациентов. Введите телефон или его последние 4 цифры.')
-          }}
+      <div v-if="result && showPhonePrompt" class="mt-4 ui-panel">
+        <p class="flex items-start gap-2 text-body font-semibold text-ink">
+          <Phone aria-hidden="true" class="mt-1 size-4 shrink-0 text-accent" />
+          <span>
+            {{ typo('Код') }}
+            <span class="font-mono tabular-nums wrap-anywhere">{{
+              result.query.toUpperCase()
+            }}</span>
+            {{ typo('общий. Спросите номер телефона.') }}
+          </span>
         </p>
         <UiInput
+          ref="phoneInput"
           v-model="staticPhoneQuery"
           :maxlength="32"
           class="mt-3 max-w-sm"
           type="tel"
           autocomplete="off"
-          label="Телефон пациента"
-          placeholder="+7 999 123-45-67 или 4567"
+          label="Телефон или последние 4 цифры"
+          inputmode="tel"
+          enterkeyhint="search"
         />
       </div>
     </form>
@@ -416,7 +438,7 @@ onBeforeUnmount(cancelLookup)
     <!-- First search: the card's outline, so nothing jumps when it arrives. -->
     <div v-else-if="firstLoading" role="status" aria-label="Ищем сертификат" class="mt-5 ui-panel">
       <div class="flex items-center justify-between gap-3">
-        <UiSkeleton height-class="h-6" width-class="w-24" rounded-class="rounded-full" />
+        <UiSkeleton height-class="h-6" width-class="w-40" />
         <UiSkeleton height-class="h-4" width-class="w-32" />
       </div>
       <UiSkeleton class="mt-3" height-class="h-8" width-class="w-36" />
@@ -436,7 +458,12 @@ onBeforeUnmount(cancelLookup)
       />
     </div>
 
-    <section v-else-if="showResults" class="mt-5" :aria-busy="stale || undefined">
+    <section
+      v-else-if="showResults"
+      class="mt-5"
+      :aria-busy="stale || undefined"
+      @keydown.esc="chosenId ? choose(null) : focusLookup()"
+    >
       <button
         v-if="chosenId"
         type="button"
@@ -446,7 +473,7 @@ onBeforeUnmount(cancelLookup)
       >
         <ArrowLeft aria-hidden="true" class="size-4" />К совпадениям
       </button>
-      <div v-if="!matches.length && !candidates.length" class="py-2">
+      <div v-if="!match && !candidates.length" class="py-2">
         <h2 class="text-section font-semibold text-pretty wrap-anywhere text-ink">
           {{ emptyTitle }}
         </h2>
@@ -457,14 +484,20 @@ onBeforeUnmount(cancelLookup)
       </div>
 
       <div v-if="candidates.length" class="space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2" role="status">
-          <h2 class="text-body font-semibold">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 class="text-body font-semibold" aria-live="polite">
+            <template v-if="result?.truncated">Больше </template>
             {{ candidates.length }}
             {{ pluralRu(candidates.length, 'совпадение', 'совпадения', 'совпадений') }}
           </h2>
-          <span class="text-data text-status-success"
-            >{{ activeCount }}
-            {{ pluralRu(activeCount, 'действует', 'действуют', 'действуют') }}</span
+          <UiCheckbox v-if="mixedStatuses" v-model="onlyActive" compact :disabled="stale">
+            Только действующие ({{ activeCount }})
+          </UiCheckbox>
+          <span
+            v-else-if="!result?.truncated"
+            class="text-data"
+            :class="activeCount ? 'text-status-success' : 'text-ink-secondary'"
+            >{{ activeCount ? 'Все действуют' : 'Нет действующих' }}</span
           >
         </div>
         <div
@@ -475,10 +508,19 @@ onBeforeUnmount(cancelLookup)
           У нескольких подарков совпадают данные. Попросите гостя назвать ещё цифры телефона или
           полный индивидуальный код.
         </div>
-        <p v-else class="text-label text-ink-secondary">
-          Сверьте с гостем подарок и последние знаки кода.
+        <p v-if="result?.truncated" class="text-label text-ink-secondary">
+          Показаны первые {{ candidates.length }}. Введите больше цифр или код целиком.
         </p>
-        <div class="ui-list divide-y divide-border">
+        <p v-else-if="!ambiguousIds.size" class="text-label text-ink-secondary">
+          Сверьте с гостем подарок и последние знаки кода.
+          <span class="hidden dense:inline">Стрелками ↑ и ↓ можно выбрать строку.</span>
+        </p>
+        <div
+          ref="candidateList"
+          class="ui-list divide-y divide-border"
+          @keydown.down="moveInResults($event, 1)"
+          @keydown.up="moveInResults($event, -1)"
+        >
           <div
             class="match-grid ui-list-heading hidden px-5 py-2.5 @[48rem]:grid"
             aria-hidden="true"
@@ -487,8 +529,9 @@ onBeforeUnmount(cancelLookup)
             ><span class="text-right">Телефон</span>
           </div>
           <button
-            v-for="item in candidates"
+            v-for="item in visibleCandidates"
             :key="item.entitlementId"
+            :data-candidate="item.entitlementId"
             type="button"
             :disabled="stale || ambiguousIds.has(item.entitlementId)"
             class="match-grid grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3.5 text-left wrap-anywhere tabular-nums focus-visible:-outline-offset-2 enabled:hover:bg-canvas @[48rem]:px-5"
@@ -498,8 +541,8 @@ onBeforeUnmount(cancelLookup)
               <span class="block font-semibold"
                 >{{ item.prizeNominal }} · …{{ item.codeSuffix }}</span
               >
-              <span class="mt-1 block text-label text-ink-secondary"
-                >Выдан {{ item.issuedAtMsk }}</span
+              <span class="mt-1 block text-label text-pretty text-ink-secondary"
+                >Выдан {{ typo(item.issuedAtMsk) }}</span
               >
               <span
                 v-if="ambiguousIds.has(item.entitlementId)"
@@ -521,70 +564,36 @@ onBeforeUnmount(cancelLookup)
               </span>
             </span>
             <span
-              class="text-right @max-[48rem]:col-start-2 @max-[48rem]:row-start-1 @max-[48rem]:self-start"
+              class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap @max-[48rem]:col-start-2 @max-[48rem]:row-start-1 @max-[48rem]:self-start"
             >
               {{ item.phoneSuffix ? '••• ' + item.phoneSuffix : 'Без номера' }}
+              <ChevronRight
+                v-if="!ambiguousIds.has(item.entitlementId)"
+                aria-hidden="true"
+                class="size-4 shrink-0 text-accent"
+              />
             </span>
           </button>
         </div>
       </div>
-      <div v-if="activeMatches.length" class="space-y-3">
+      <div v-if="match" class="space-y-3">
         <h2 class="sr-only">Найденный сертификат</h2>
         <RedeemCertificateCard
-          v-for="item in activeMatches"
-          :key="item.entitlementId"
-          :item="item"
-          :primary="activeMatches.length === 1"
+          :key="match.entitlementId"
+          ref="certificateCard"
+          :item="match"
           :stale="stale"
           :show-lead-link="isAdmin"
           :redeem="redeemCertificate"
         />
         <UiButton
-          v-if="!stale && activeMatches.every((item) => item.status === 'REDEEMED')"
+          v-if="!stale && match.status !== 'ISSUED'"
           variant="secondary"
           block
           @click="clearSearch"
         >
           Следующий гость
         </UiButton>
-      </div>
-
-      <div v-if="onlyHistorical" role="status">
-        <h2 class="text-section font-semibold text-ink">{{ historicalVerdict }}</h2>
-        <p class="mt-1 text-body text-pretty text-ink-secondary">
-          {{ typo('По этому запросу подарок выдать нельзя. Подробности ниже.') }}
-        </p>
-      </div>
-
-      <div v-if="historicalMatches.length > 0" :class="onlyHistorical ? 'mt-4' : 'mt-6'">
-        <button
-          v-if="!onlyHistorical"
-          type="button"
-          class="-ms-1 inline-flex min-h-11 items-center gap-1.5 rounded-control px-1 text-body font-medium text-ink-secondary focus-visible:outline-2 focus-visible:outline-focus dense:min-h-9 hover:text-ink"
-          :aria-expanded="showHistorical"
-          :aria-controls="historicalListId"
-          @click="showHistorical = !showHistorical"
-        >
-          <span>Прошлые сертификаты ({{ historicalMatches.length }})</span>
-          <ChevronUp v-if="showHistorical" aria-hidden="true" class="size-4 shrink-0" />
-          <ChevronDown v-else aria-hidden="true" class="size-4 shrink-0" />
-        </button>
-
-        <div
-          v-if="showHistorical || onlyHistorical"
-          :id="historicalListId"
-          class="space-y-3"
-          :class="{ 'mt-2': !onlyHistorical }"
-        >
-          <RedeemCertificateCard
-            v-for="item in historicalMatches"
-            :key="item.entitlementId"
-            :item="item"
-            compact
-            :stale="stale"
-            :show-lead-link="isAdmin"
-          />
-        </div>
       </div>
     </section>
 
@@ -654,7 +663,7 @@ onBeforeUnmount(cancelLookup)
 <style scoped>
 @container (min-width: 48rem) {
   .match-grid {
-    grid-template-columns: minmax(12rem, 1fr) 1.6fr minmax(9rem, 1fr) 5.5rem;
+    grid-template-columns: minmax(12rem, 1fr) 1.6fr minmax(9rem, 1fr) 6.5rem;
     column-gap: 1rem;
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { operationDates, reportDates } from '../../app/utils/analyticsReport'
 import {
   MIN_AUTO_CODE_RANDOM_LENGTH,
   UNAMBIGUOUS_CODE_ALPHABET,
@@ -15,9 +16,33 @@ import {
   formatMskDateYmd,
   formatValidityRu,
   mskDateEndInclusiveMs,
+  mskDateStartMs,
 } from '../../shared/domain/msk'
 
 describe('MSK inclusive date helpers (INV-7.1 / INV-7.2)', () => {
+  it('links only the in-range days of the first and last weeks of a report', () => {
+    const window = {
+      fromMs: mskDateStartMs('2026-12-02'),
+      toMs: mskDateEndInclusiveMs('2027-01-15'),
+      asOfMs: mskDateStartMs('2027-01-20'),
+    }
+    expect(operationDates(window, 'week', '2026-11-30')).toEqual({
+      from: '2026-12-02',
+      to: '2026-12-06',
+    })
+    expect(operationDates(window, 'week', '2027-01-11')).toEqual({
+      from: '2027-01-11',
+      to: '2027-01-15',
+    })
+    const current = { ...window, toMs: null }
+    expect(operationDates(current, 'week', '2027-01-18')).toEqual({
+      from: '2027-01-18',
+      to: '2027-01-20',
+    })
+    expect(reportDates(current)).toEqual({ from: '2026-12-02', to: '2027-01-20' })
+    expect(reportDates({ ...current, fromMs: null })).toEqual({ from: undefined, to: undefined })
+  })
+
   it('resolves YYYY-MM-DD to 23:59:59.999+03:00', () => {
     const endMs = mskDateEndInclusiveMs('2026-12-14')
     expect(new Date(endMs).toISOString()).toBe('2026-12-14T20:59:59.999Z')

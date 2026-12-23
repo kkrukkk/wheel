@@ -7,7 +7,7 @@ import {
 import { typo, prizeRest } from '../../shared/domain/typography'
 import { prizeLimits, prizeSubtitle } from '../../shared/domain/public-terms'
 
-it('keeps the service details and both limits on screen and on the downloaded voucher', () => {
+it('keeps the service details and both limits on the gift and certificate', () => {
   const gift = {
     shortLabel: 'Уход',
     fullTitle: 'Программа ухода: диагностика и маска',

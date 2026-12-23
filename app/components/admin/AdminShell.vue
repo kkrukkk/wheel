@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { BarChart3, LayoutGrid, LogOut, Menu, Settings, TicketCheck, Users, X } from '@lucide/vue'
+import {
+  BarChart3,
+  LayoutGrid,
+  LogOut,
+  Menu,
+  PhoneCall,
+  Settings,
+  TicketCheck,
+  Users,
+  X,
+} from '@lucide/vue'
 import RemeMark from '~/components/brand/RemeMark.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import { extractApiErrorMessage, useStaffAuth } from '~/composables/useStaffAuth'
@@ -8,7 +18,7 @@ import { STAFF_ROLE_LABELS } from '~~/shared/constants/domain'
 
 const props = withDefaults(
   defineProps<{
-    activeSection: 'campaigns' | 'redeem' | 'leads' | 'analytics' | 'settings'
+    activeSection: 'today' | 'campaigns' | 'redeem' | 'leads' | 'analytics' | 'settings'
     pageTitle?: string
     narrow?: boolean
   }>(),
@@ -59,6 +69,7 @@ const signingOut = ref(false)
 const isReceptionBlocked = computed(() => isReception.value && props.activeSection !== 'redeem')
 
 const adminNav = [
+  { key: 'today' as const, label: 'Сегодня', to: '/admin/today', icon: PhoneCall },
   { key: 'campaigns' as const, label: 'Акции', to: '/admin/campaigns', icon: LayoutGrid },
   { key: 'redeem' as const, label: 'Погашение', to: '/admin/redeem', icon: TicketCheck },
   { key: 'leads' as const, label: 'Заявки', to: '/admin/leads', icon: Users },
@@ -124,7 +135,7 @@ watch(
       >
         <div class="flex min-w-0 items-center gap-6 lg:gap-9">
           <NuxtLink
-            :to="isReception ? '/admin/redeem' : '/admin/campaigns'"
+            :to="isReception ? '/admin/redeem' : '/admin/today'"
             aria-label="Кабинет Re’Me Clinic"
             class="flex min-h-11 shrink-0 items-center gap-2.5"
           >

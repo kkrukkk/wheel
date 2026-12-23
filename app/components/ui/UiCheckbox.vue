@@ -42,11 +42,11 @@ function onChange(e: Event) {
         :checked="modelValue"
         type="checkbox"
         :disabled="disabled"
-        class="peer sr-only"
+        class="peer absolute inset-0 size-full cursor-inherit opacity-0"
         @change="onChange"
       />
       <span
-        class="flex size-[18px] items-center justify-center rounded-sm border border-control-border bg-surface text-accent-ink transition-colors duration-[var(--duration-fast)] peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+        class="pointer-events-none flex size-[18px] items-center justify-center rounded-sm border border-control-border bg-surface text-accent-ink transition-colors duration-[var(--duration-fast)] peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
       >
         <Check
           aria-hidden="true"

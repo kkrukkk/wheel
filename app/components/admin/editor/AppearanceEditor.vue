@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { CAMPAIGN_BACKDROPS, backdropPath, findBackdrop } from '~~/shared/constants/campaign-art'
+import {
+  backdropPath,
+  backdropThumbnail,
+  CAMPAIGN_BACKDROPS,
+  findBackdrop,
+  presetBackdrop,
+} from '~~/shared/constants/campaign-art'
 import { Check, Upload, X } from '@lucide/vue'
 import UiDisclosureToggle from '~/components/ui/UiDisclosureToggle.vue'
 import UiButton from '~/components/ui/UiButton.vue'
 import PresetPicker from '~/components/admin/PresetPicker.vue'
 import WheelAppearance from './WheelAppearance.vue'
 import { paintSectors } from '~/utils/wheelPalette'
+import { headerColors } from '~/utils/campaignTheme'
 import UiSwitch from '~/components/ui/UiSwitch.vue'
 import UiTextarea from '~/components/ui/UiTextarea.vue'
 import UiInput from '~/components/ui/UiInput.vue'
 import LinkCoverPreview from './LinkCoverPreview.vue'
-import { CURATED_PRESETS, type PresetId } from '~~/shared/constants/presets'
+import {
+  getPresetById,
+  HEADER_STYLES,
+  headerStyleLabels,
+  type PresetId,
+} from '~~/shared/constants/presets'
 import type { CampaignEditorPayload } from '~~/shared/schemas/campaign'
 import { uploadButton } from '~/utils/editorControls'
 import type { MediaControls } from '~/utils/editorMedia'
@@ -23,6 +35,14 @@ defineProps<
   } & MediaControls
 >()
 const selectedBackdrop = computed(() => findBackdrop(draft.value.appearance.backgroundImagePath))
+const preset = computed(() => getPresetById(draft.value.themePreset))
+
+// A saved picture stays selectable when the library changes.
+const backgrounds = computed(() =>
+  CAMPAIGN_BACKDROPS[draft.value.themePreset].filter(
+    (item) => !item.retired || item.id === selectedBackdrop.value?.id
+  )
+)
 
 // The uploaded background stays offered as a card, so trying a library backdrop and coming
 // back does not lose it while the campaign is open.
@@ -47,28 +67,19 @@ function removeCustomBackground() {
   void nextTick(() => noBackdropCard.value?.focus())
 }
 
-function chooseBackdrop(id: string) {
-  draft.value.appearance.backgroundImagePath = backdropPath(id)
-  draft.value.appearance.backgroundOverlay = true
-}
-
 function applyPreset(presetId: PresetId) {
-  const preset = CURATED_PRESETS.find((p) => p.id === presetId)
   // A second tap on the chosen theme changes nothing, so it must not mark the draft unsaved.
-  if (!preset || draft.value.themePreset === preset.id) return
+  if (draft.value.themePreset === presetId) return
+  const { rimStyle, wheel } = getPresetById(presetId)
   const previous = selectedBackdrop.value
-  if (previous && previous.preset !== preset.id) {
-    const index = CAMPAIGN_BACKDROPS[previous.preset].findIndex((item) => item.id === previous.id)
-    draft.value.appearance.backgroundImagePath = backdropPath(
-      CAMPAIGN_BACKDROPS[preset.id][index]!.id
-    )
-  }
-  draft.value.themePreset = preset.id
-  draft.value.appearance.rimStyle = preset.rimStyle
-  draft.value.appearance.accentColor = preset.accentColor
+  if (previous && previous.preset !== presetId)
+    draft.value.appearance.backgroundImagePath = backdropPath(presetBackdrop(presetId).id)
+  if (draft.value.appearance.rimStyle === preset.value.rimStyle)
+    draft.value.appearance.rimStyle = rimStyle
+  draft.value.themePreset = presetId
   paintSectors(
     draft.value.sectors.filter((sector) => sector.status === 'ACTIVE'),
-    preset.wedgePalette
+    wheel
   )
 }
 
@@ -101,22 +112,46 @@ const pageMediaFields = [
       />
     </div>
 
+    <section class="space-y-3 border-t border-border pt-4">
+      <h3 id="header-fill" class="text-body font-semibold">Заливка шапки</h3>
+      <div
+        class="ui-segmented grid grid-cols-2 @min-[34rem]:grid-cols-4"
+        role="group"
+        aria-labelledby="header-fill"
+      >
+        <button
+          v-for="style in HEADER_STYLES"
+          :key="style"
+          type="button"
+          :aria-pressed="draft.appearance.headerStyle === style"
+          @click="draft.appearance.headerStyle = style"
+        >
+          <span
+            aria-hidden="true"
+            class="size-3 shrink-0 rounded-full ring-1 ring-ink/15"
+            :style="{ backgroundColor: headerColors(preset.palette, style).fill }"
+          />
+          {{ headerStyleLabels[style] }}
+        </button>
+      </div>
+    </section>
+
     <section aria-labelledby="library-title" class="space-y-3 border-t border-border pt-4">
       <div>
         <h3 id="library-title" class="text-body font-semibold">Фон страницы</h3>
       </div>
       <div class="grid grid-cols-2 gap-2.5 @min-[30rem]:grid-cols-3">
         <button
-          v-for="item in CAMPAIGN_BACKDROPS[draft.themePreset]"
+          v-for="item in backgrounds"
           :key="item.id"
           type="button"
           :aria-pressed="selectedBackdrop?.id === item.id"
-          class="ui-thumbnail"
+          class="ui-thumbnail after:left-2"
           :disabled="uploadingMedia"
-          @click="chooseBackdrop(item.id)"
+          @click="draft.appearance.backgroundImagePath = backdropPath(item.id)"
         >
           <img
-            :src="backdropPath(item.id, 'thumb')"
+            v-bind="backdropThumbnail(item)"
             alt=""
             width="220"
             height="124"
@@ -210,11 +245,6 @@ const pageMediaFields = [
       >
         Текущий фон: {{ selectedBackdrop.name }}
       </p>
-      <UiSwitch
-        v-if="draft.appearance.backgroundImagePath"
-        v-model="draft.appearance.backgroundOverlay"
-        label="Приглушить фон под текстом"
-      />
     </section>
 
     <WheelAppearance

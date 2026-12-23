@@ -1,89 +1,54 @@
-import { paperColors, mechanicCopy } from '../../shared/domain/mechanic'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import sharp from 'sharp'
-import type { LinkCover } from '../../shared/schemas/campaign'
-import { formatRuNumber, type PresetId, type WheelRimStyle } from '../../shared/constants/presets'
-import { pickAccessibleInk } from '../../shared/domain/wcag'
-import {
-  buildSlicePath,
-  computeSliceLabelLayout,
-  FEATURED_SECTOR,
-  polarToXY,
-  resolveWheelTextMode,
-  type WheelTextMode,
-  wheelRimTones,
-  wheelPointerPosition,
-} from '../../shared/domain/wheel'
-import { getAppEnv } from './env'
-import { MONOGRAM_PATH, WORDMARK_PATH } from '../../shared/constants/reme-wordmark'
+import outlines from '../data/title-letters.json'
 import {
   findBackdrop,
   HOLIDAY_LOGO,
   MANAGED_UPLOAD_PATH,
 } from '../../shared/constants/campaign-art'
+import { formatRuNumber, getPresetById } from '../../shared/constants/presets'
+import { MONOGRAM_PATH, WORDMARK_PATH } from '../../shared/constants/reme-wordmark'
+import { mechanicCopy } from '../../shared/domain/mechanic'
+import { SCRATCH_FIELDS, SCRATCH_SIGNS, scratchFoil } from '../../shared/domain/scratch'
 import { typo } from '../../shared/domain/typography'
+import { pickAccessibleInk } from '../../shared/domain/wcag'
+import {
+  buildSlicePath,
+  FEATURED_SECTOR,
+  labelTurn,
+  POINTER_GLINT,
+  POINTER_PATH,
+  polarToXY,
+  WHEEL,
+  wheelLabels,
+  wheelMetal,
+} from '../../shared/domain/wheel'
+import { rimDetails } from '../../shared/domain/wheel-rim'
+import type { LinkCover } from '../../shared/schemas/campaign'
+import { getAppEnv } from './env'
 
 const OG_FONT = "'DejaVu Sans', 'Liberation Sans', 'Segoe UI', Arial, sans-serif"
 
-interface OgThemePalette {
-  bg: string
-  frameStroke: string
-  ink: string
-  muted: string
-  ctaBg: string
-  ctaInk: string
-}
+/** Every letter of the heading typeface as [advance, path]: 1000 units per em, capitals from 0 to 700. */
+const LETTERS = outlines as unknown as Record<string, [number, string]>
+/** Every kind of space and hyphen has one drawing. */
+const plain = (text: string) => text.replace(/\s/gu, ' ').replace(/\u2011/gu, '-')
+const known = (text: string) => Array.from(plain(text)).every((letter) => letter in LETTERS)
+const advance = (text: string) =>
+  Array.from(plain(text)).reduce((total, letter) => total + LETTERS[letter]![0], 0) / 1000
 
-const OG_PALETTES: Record<PresetId, OgThemePalette> = {
-  'brandbook-olive': {
-    bg: '#F6F3EC',
-    frameStroke: '#DFD8C8',
-    ink: '#1D221F',
-    muted: '#464C47',
-    ctaBg: '#1D3C32',
-    ctaInk: '#FFFFFF',
-  },
-  'warm-travertine': {
-    bg: '#F2EBE0',
-    frameStroke: '#DED3BF',
-    ink: '#2E251B',
-    muted: '#4C4032',
-    ctaBg: '#5A4C33',
-    ctaInk: '#FFFFFF',
-  },
-  'mineral-fig': {
-    bg: '#1D1915',
-    frameStroke: '#463C30',
-    ink: '#F5EFE4',
-    muted: '#CFC4B2',
-    ctaBg: '#D2BA80',
-    ctaInk: '#1D1915',
-  },
-  'botanical-sage': {
-    bg: '#F2F4EE',
-    frameStroke: '#D5DCCE',
-    ink: '#1D251D',
-    muted: '#445044',
-    ctaBg: '#394F3E',
-    ctaInk: '#FFFFFF',
-  },
-  'new-year-fir': {
-    bg: '#12352C',
-    frameStroke: '#52735F',
-    ink: '#F5EFE4',
-    muted: '#DADBC9',
-    ctaBg: '#E3CA91',
-    ctaInk: '#132D25',
-  },
-  'warm-terracotta': {
-    bg: '#F7F1EB',
-    frameStroke: '#E2CFC0',
-    ink: '#2E211C',
-    muted: '#5E493F',
-    ctaBg: '#7E4332',
-    ctaInk: '#FFFFFF',
-  },
+/** The server has no brand font installed, so its lettering is drawn. `y` is the baseline. */
+function lettering(text: string, x: number, y: number, size: number, ink: string) {
+  let pen = 0
+  const letters = Array.from(plain(text)).map((letter) => {
+    const [width, path] = LETTERS[letter]!
+    const glyph = path && `<path transform="translate(${pen} 0)" d="${path}"/>`
+    pen += width
+    return glyph
+  })
+  const scale = size / 1000
+  return `<g fill="${ink}" transform="translate(${x.toFixed(1)} ${(y - 0.7 * size).toFixed(1)}) scale(${scale.toFixed(4)})">${letters.join('')}</g>`
 }
 
 function escapeXml(raw: string): string {
@@ -131,7 +96,7 @@ async function coverText(value: string, ink: string, role: keyof typeof textStyl
     label = (space > limit * 0.65 ? prefix.slice(0, space) : prefix) + '…'
   }
   const text = escapeXml(label)
-  const width = role === 'cta' ? 1600 : role === 'title' && label.length <= 26 ? 450 : 510
+  const width = role === 'cta' ? 1600 : role === 'title' && label.length <= 26 ? 450 : 480
   // A long headline steps down in size and keeps the column width. Shrinking the whole
   // rendered block instead would squeeze it into a narrow strip of tiny words.
   let block = await renderText(text, ink, family + ' ' + size, width, role)
@@ -140,7 +105,7 @@ async function coverText(value: string, ink: string, role: keyof typeof textStyl
     block = await renderText(text, ink, family + ' ' + Math.round(size * step), width, role)
   }
   return sharp(block.data)
-    .resize({ width: role === 'cta' ? 436 : 510, height, fit: 'inside', withoutEnlargement: true })
+    .resize({ width: role === 'cta' ? 408 : 480, height, fit: 'inside', withoutEnlargement: true })
     .png()
     .toBuffer({ resolveWithObject: true })
 }
@@ -166,6 +131,23 @@ function renderText(
     .toBuffer({ resolveWithObject: true })
 }
 
+/** The headline in the brand's letters, as large as four lines in the left column allow. */
+function headlineLines(text: string, available: number, height: number) {
+  const words = typo(text.replace(/\s+/g, ' ').trim()).split(' ')
+  if (!known(words.join(' '))) return
+  for (let size = 72; size >= 30; size -= 2) {
+    const lines: string[] = []
+    for (const word of words) {
+      const line = lines.length ? lines.at(-1) + ' ' + word : word
+      if (lines.length && advance(line) * size <= available) lines[lines.length - 1] = line
+      else lines.push(word)
+    }
+    const step = size * 1.12
+    if (lines.length * step <= height && lines.every((line) => advance(line) * size <= available))
+      return { lines, size, step }
+  }
+}
+
 function computeOfferSummary(
   sectors: LinkCover['sectors'],
   isGuaranteedPrize: boolean,
@@ -187,110 +169,70 @@ function computeOfferSummary(
     : 'Подарочные сертификаты Re’Me Clinic'
 }
 
-function renderOgWheelSvg(params: {
-  sectors: LinkCover['sectors']
-  presetId: PresetId
-  rimStyle: WheelRimStyle
-  textMode: WheelTextMode
-}): string {
-  const sectors = params.sectors
-  const count = Math.max(1, sectors.length)
-  const step = 360 / count
-  const cx = 250
-  const cy = 250
-  const outerRadius = 215
-  const hubRadius = 47
-  const pointerPosition = wheelPointerPosition()
-  const tone = wheelRimTones(params.rimStyle, params.presetId)
-  const dividerColor = tone.divider
-  const dividerOpacity = 0.6
-  const depletedFill = tone.depleted
-  const depletedInk = tone.depletedInk
+/** The wheel of the page, at rest: the first prize stands under the pointer. */
+function renderOgWheelSvg({ sectors, presetId, appearance }: LinkCover): string {
+  const { centre, ring, disc, hub } = WHEEL
+  const metal = wheelMetal(getPresetById(presetId).palette, appearance.rimStyle)
+  const step = 360 / sectors.length
+  // The first prize stands under the pointer.
+  const angle = -step / 2
+  const labels = wheelLabels(sectors, appearance.textMode)
 
-  const offsetDeg = pointerPosition === 'right' ? 90 - step / 2 : -step / 2
-  // The same layout choice as the live wheel (WheelSvg).
-  const textMode = resolveWheelTextMode({
-    labels: sectors.map((sector) => sector.shortLabel),
-    textMode: params.textMode,
-    pointerPosition,
+  const wedges = sectors.map((sector, index) => {
+    const fill = sector.isDepleted
+      ? metal.depleted
+      : sector.featured
+        ? 'url(#bronze)'
+        : sector.colorHex
+    return `<path d="${buildSlicePath(centre, centre, disc, (index - 0.5) * step, (index + 0.5) * step)}" fill="${fill}" stroke="${metal.divider}" stroke-width="1.2"/>`
   })
-  const slicesMarkup = sectors
-    .map((sector, index) => {
-      const startDeg = offsetDeg + index * step
-      const endDeg = offsetDeg + (index + 1) * step
-      const midDeg = startDeg + step / 2
-      const d = buildSlicePath(cx, cy, outerRadius, startDeg, endDeg)
-      const accent = sector.featured && !sector.isDepleted
-      const fill = sector.isDepleted ? depletedFill : accent ? 'url(#bronze)' : sector.colorHex
-      const ink = sector.isDepleted
-        ? depletedInk
-        : accent
-          ? FEATURED_SECTOR.ink
-          : pickAccessibleInk(sector.colorHex, '#1F1D1A', '#FAF8F4')
-
-      const layout = computeSliceLabelLayout({
-        midDeg,
-        sliceCount: count,
-        label: sector.shortLabel,
-        textMode,
-        pointerPosition,
-        cx,
-        cy,
-        outerRadius,
-        hubRadius,
+  const names = sectors.map((sector, index) => {
+    const label = labels[index]!
+    const { lines, size } = label
+    const ink = sector.isDepleted
+      ? metal.depletedInk
+      : sector.featured
+        ? FEATURED_SECTOR.ink
+        : pickAccessibleInk(sector.colorHex, '#1F1D1A', '#FBF6EA')
+    const orbit = Math.hypot(label.x - centre, label.y - centre)
+    const turn = label.mode === 'upright' ? 0 : labelTurn(label, angle) + angle
+    const { x, y } = polarToXY(centre, centre, orbit, index * step)
+    const words = lines
+      .map((line, i) => {
+        const baseline = y + (0.4 + (i - (lines.length - 1) / 2) * 1.05) * size
+        if (known(line)) return lettering(line, x - (advance(line) * size) / 2, baseline, size, ink)
+        return `<text x="${x.toFixed(1)}" y="${baseline.toFixed(1)}" text-anchor="middle" fill="${ink}" font-size="${(size * 0.86).toFixed(1)}" font-family="${OG_FONT}">${escapeXml(line)}</text>`
       })
-
-      const totalH = (layout.lines.length - 1) * layout.lineHeight
-      const startY = -totalH / 2
-      const tspans = layout.lines
-        .map(
-          (line, li) =>
-            `<tspan x="0" y="${(startY + li * layout.lineHeight).toFixed(1)}" dominant-baseline="central">${escapeXml(line)}</tspan>`
-        )
-        .join('')
-
-      return `
-        <path d="${d}" fill="${fill}" stroke="${accent ? FEATURED_SECTOR.stroke : dividerColor}" stroke-width="1.2" stroke-opacity="${dividerOpacity}" />
-        <g transform="translate(${layout.x.toFixed(1)}, ${layout.y.toFixed(1)}) rotate(${layout.rotationDeg.toFixed(1)})">
-          <text
-            text-anchor="${layout.textAnchor}"
-            fill="${ink}"
-            font-size="${layout.fontSize.toFixed(1)}"
-            font-weight="600"
-            font-family="${OG_FONT}"
-            ${sector.isDepleted ? 'text-decoration="line-through" opacity="0.72"' : ''}
-          >${tspans}</text>
-        </g>`
-    })
-    .join('')
-
-  // One rim drawing for every style (see WheelSvg): a flat band between two hairlines, a peg per divider.
-  const pegsMarkup = Array.from({ length: count }, (_, idx) => {
-    const a = polarToXY(cx, cy, 233, offsetDeg + idx * step)
-    return `<circle cx="${a.x.toFixed(1)}" cy="${a.y.toFixed(1)}" r="3.4" fill="${tone.bandLine}" />`
-  }).join('')
-
-  const rimMarkup = `
-      <circle cx="250" cy="250" r="245" fill="${tone.band}" stroke="${tone.bandLine}" stroke-width="1.2" />
-      <circle cx="250" cy="250" r="221.5" fill="none" stroke="${tone.bandLine}" stroke-width="1" />
-      ${pegsMarkup}
-      <circle cx="250" cy="250" r="218" fill="${tone.disc}" />`
-
-  const pointerMarkup = `<g transform="translate(237 -2)">
-         <polygon points="13,44 3,13 13,4" fill="${tone.pointerA}" />
-         <polygon points="13,44 23,13 13,4" fill="${tone.pointerB}" />
-         <circle cx="13" cy="12" r="3.4" fill="${tone.pointerDot}" stroke="${tone.hubBg}" stroke-width="1.3" />
-       </g>`
+      .join('')
+    return `<g transform="rotate(${turn.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})">${words}</g>`
+  })
+  const detail = rimDetails(appearance.rimStyle, sectors.length)
+  const engraving = detail.cuts.map(
+    (cut) =>
+      `<circle cx="${centre}" cy="${centre}" r="${detail.middle}" stroke-width="${cut.length}" stroke-dasharray="${cut.dash}" stroke-dashoffset="${cut.offset}" opacity="${cut.opacity}"/>`
+  )
+  if (detail.thread)
+    engraving.push(`<path d="${detail.thread}" stroke-width="1.25" opacity=".87"/>`)
+  const studs = detail.studs.map(
+    ({ x, y, r }) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${metal.edge}"/>`
+  )
 
   return `
-    <g transform="translate(646 70) scale(0.98)">
-      ${rimMarkup}
-      ${slicesMarkup}
-      <circle cx="250" cy="250" r="50" fill="${tone.hubBg}" stroke="${tone.hubLine}" stroke-width="1.2" />
-      <g transform="translate(226 236) scale(1.02)">
-        <path transform="translate(-21 -20.5)" d="${MONOGRAM_PATH}" fill="${tone.hubInk}" />
+    <g transform="translate(${WHEEL_X} 326) scale(1.09) translate(-${centre} -${centre})">
+      <circle cx="${centre}" cy="${centre}" r="${ring}" fill="${metal.ring}"/>
+      <g transform="rotate(${angle} ${centre} ${centre})">
+        <g stroke="${metal.edge}" fill="none">${engraving.join('')}</g>
+        ${studs.join('')}
       </g>
-      ${pointerMarkup}
+      ${wedges.join('')}
+      <circle cx="${centre}" cy="${centre}" r="${disc}" fill="none" stroke="${metal.edge}" stroke-width="1.4"/>
+      ${names.join('')}
+      <circle cx="${centre}" cy="${centre}" r="${hub}" fill="${metal.hub}" stroke="${metal.divider}" stroke-width="2"/>
+      <path transform="translate(224 236) scale(1.08) translate(-21 -20.5)" d="${MONOGRAM_PATH}" fill="${metal.hubInk}"/>
+      <g transform="translate(${centre} 30) scale(1.75) translate(-12 -33)">
+        <path d="${POINTER_PATH}" fill="${metal.pointer}" stroke="${metal.pointerEdge}" stroke-width="1.2"/>
+        <path d="${POINTER_GLINT}" fill="none" stroke="#fffdf4" stroke-width="1.8" stroke-linecap="round" opacity=".85"/>
+      </g>
     </g>`
 }
 
@@ -301,7 +243,10 @@ export async function renderCampaignCover(input: LinkCover, format: 'jpeg' | 'pn
 
   // Compose once even for detailed photos which need stronger compression.
   const { data, info } = await image.removeAlpha().raw().toBuffer({ resolveWithObject: true })
-  const pixels = sharp(data, { raw: info })
+  // Never the whole `info`: after a resize it says `premultiplied`, and the pixels, which have no
+  // alpha any more, would be divided by one and come out as a flat yellow.
+  const { width, height, channels } = info
+  const pixels = sharp(data, { raw: { width, height, channels } })
   for (const quality of [90, 76, 55, 35]) {
     const jpeg = await pixels.jpeg({ quality, mozjpeg: true }).toBuffer()
     if (jpeg.length < 250_000) return jpeg
@@ -309,54 +254,75 @@ export async function renderCampaignCover(input: LinkCover, format: 'jpeg' | 'pn
   return pixels.jpeg({ quality: 22, mozjpeg: true }).toBuffer()
 }
 
-/** The card's foil on the page carries embossed monograms on a staggered grid; the cover echoes it. */
-function foilMonograms() {
-  const marks: string[] = []
-  for (let row = 0; row < 5; row++)
-    for (let col = 0; col < 8; col++) {
-      const x = 30 + col * 60 + (row % 2) * 30
-      const y = 76 + row * 44
-      marks.push(
-        `<path transform="translate(${x - 21 * 0.7} ${y - 20.5 * 0.7}) scale(.7)" d="${MONOGRAM_PATH}"/>`
-      )
-    }
-  return marks.join('')
-}
-
-function stationery(preset: PresetId, envelope: boolean) {
-  return `<g transform="translate(634 170) rotate(-6 250 155)">
-    <rect x="0" y="15" width="500" height="314" rx="12" fill="#1c140b" opacity=".18"/>
-    <rect width="500" height="314" rx="10" fill="${paperColors[preset]}"/>
-    ${
-      envelope
-        ? `<path d="M0 314L250 130L500 314" fill="#000" opacity=".15"/>
-      <path d="M0 0L250 190L500 0" fill="#fff" fill-opacity=".1" stroke="#dec288"/>
-      <circle cx="250" cy="174" r="53" fill="url(#bronze)"/>
-      <circle cx="250" cy="174" r="44" fill="#eed197" stroke="#876439"/>
-      <path transform="translate(195 132) scale(1.23)" d="${MONOGRAM_PATH}" fill="#5d4121"/>`
-        : `<rect x="12" y="12" width="476" height="290" rx="8" stroke="#e9cb8e" fill="none"/>
-      <path transform="translate(177 -1) scale(1.1)" d="${WORDMARK_PATH}" fill="#efd59d"/>
-      <clipPath id="foil"><rect x="40" y="75" width="420" height="201" rx="10"/></clipPath>
-      <rect x="40" y="75" width="420" height="201" rx="10" fill="url(#bronze)"/>
-      <g clip-path="url(#foil)" fill="#5c3a0e" opacity=".1">${foilMonograms()}</g>`
-    }
+function letter(color: string) {
+  return `<g transform="translate(${WHEEL_X - 250} 160) rotate(-6 250 155)">
+    <rect x="0" y="15" width="500" height="314" rx="14" fill="#1c140b" opacity=".22"/>
+    <rect width="500" height="314" rx="12" fill="${color}"/>
+    <path d="M0 314L250 130L500 314" fill="#000" opacity=".15"/>
+    <path d="M0 0L250 190L500 0" fill="#fff" fill-opacity=".1" stroke="#dec288"/>
+    <circle cx="250" cy="174" r="53" fill="url(#bronze)"/>
+    <circle cx="250" cy="174" r="44" fill="#eed197" stroke="#876439"/>
+    <path transform="translate(195 132) scale(1.23)" d="${MONOGRAM_PATH}" fill="#5d4121"/>
   </g>`
 }
 
-async function composeCover({ presetId, appearance, sectors, isGuaranteedPrize }: LinkCover) {
+/** Nine fields, as on the page. Three alike are already open, so the game explains itself. */
+function scratchCard(color: string, paper: string, line: string) {
+  const fields = Array.from({ length: SCRATCH_FIELDS }, (_, index) => {
+    const x = 22 + (index % 3) * 155
+    const y = 72 + Math.floor(index / 3) * 137
+    if (index % 4 === 0)
+      return `<rect x="${x}" y="${y}" width="146" height="128" rx="13" fill="${paper}"/>
+        <path transform="translate(${x + 73 - 36} ${y + 64 - 36}) scale(1.5)" d="${SCRATCH_SIGNS.star}" fill="${line}"/>`
+    return `<rect x="${x}" y="${y}" width="146" height="128" rx="13" fill="url(#foil)" stroke="#fff4cf" stroke-opacity=".6"/>
+      <path transform="translate(${x + 73 - 44.8 * 1.4} ${y + 64 - 34 * 1.4}) scale(1.4)" d="${MONOGRAM_PATH}" fill="#6b4a1c" opacity=".62"/>`
+  })
+  return `<linearGradient id="foil" x1="0" y1=".1" x2="1" y2=".9">
+      ${scratchFoil(color)
+        .map(([offset, stop]) => `<stop offset="${offset}" stop-color="${stop}"/>`)
+        .join('')}
+    </linearGradient>
+    <g transform="translate(${WHEEL_X - 250} 65)">
+    <rect x="0" y="16" width="500" height="500" rx="18" fill="#1c140b" opacity=".22"/>
+    <rect width="500" height="500" rx="16" fill="${color}"/>
+    <path transform="translate(26 -8) scale(1.1)" d="${WORDMARK_PATH}" fill="${pickAccessibleInk(color, '#2c2013', '#fff6e2')}"/>
+    ${fields.join('')}
+  </g>`
+}
+
+/** The holiday wordmark has dark letters: ivory on the panel, with its red trim kept, as on the page. */
+function holidayLogo(png: Buffer, width: number, height: number) {
+  return `<filter id="ivory" color-interpolation-filters="sRGB">
+      <feColorMatrix values="0 0 0 0 1  -1.22 1.22 0 0 .97  -1.17 0 1.17 0 .92  0 0 0 1 0"/>
+    </filter>
+    <image x="${LEFT - 12}" y="${92 - Math.round(height / 2)}" width="${width}" height="${height}" filter="url(#ivory)" href="data:image/png;base64,${png.toString('base64')}"/>`
+}
+
+/** The picture continues behind the game, as on the wide campaign page. */
+const WHEEL_X = 790
+const LEFT = 72
+const COLUMN = 480
+
+async function composeCover(input: LinkCover) {
+  const { presetId, appearance, sectors, isGuaranteedPrize } = input
   const custom = artworkFile(appearance.ogImagePath)
   if (custom)
     return sharp(custom).resize(1200, 630, { fit: 'cover' }).flatten({ background: '#FAF8F4' })
 
-  const palette = OG_PALETTES[presetId] ?? OG_PALETTES['brandbook-olive']
+  const { palette, envelope } = getPresetById(presetId)
   const photo = artworkFile(appearance.backgroundImagePath, true)
-  const offer = computeOfferSummary(sectors, isGuaranteedPrize, appearance.subtitle)
+  const headline = appearance.headline || 'Подарки к вашему визиту'
+  const drawn = headlineLines(headline, COLUMN, 200)
   const selectedLogo = artworkFile(appearance.logoImagePath)
   const festive = !selectedLogo && presetId === 'new-year-fir'
   const logoFile = selectedLogo ?? (festive ? join(publicAssets, HOLIDAY_LOGO.slice(1)) : undefined)
   const [title, subtitle, cta, logo] = await Promise.all([
-    coverText(appearance.headline || 'Подарки к вашему визиту', palette.ink, 'title'),
-    coverText(offer, palette.muted, 'subtitle'),
+    drawn ? null : coverText(headline, palette.ink, 'title'),
+    coverText(
+      computeOfferSummary(sectors, isGuaranteedPrize, appearance.subtitle),
+      palette.soft,
+      'subtitle'
+    ),
     coverText(
       appearance.ctaLabel || mechanicCopy[appearance.mechanic].ctaLabel,
       palette.ctaInk,
@@ -369,82 +335,84 @@ async function composeCover({ presetId, appearance, sectors, isGuaranteedPrize }
           .toBuffer({ resolveWithObject: true })
       : null,
   ])
+  const titleHeight = drawn ? drawn.lines.length * drawn.step : title!.info.height
   const titleTop = Math.round(
-    (appearance.showLogo ? 302 : 263) - (title.info.height + subtitle.info.height + 30) / 2
+    (appearance.showLogo ? 306 : 262) - (titleHeight + subtitle.info.height + 26) / 2
   )
+  const subtitleTop = Math.round(titleTop + titleHeight + 26)
   const ctaWidth = Math.max(258, cta.info.width + 72)
   const wordmark =
     !appearance.showLogo || logo
       ? ''
-      : `<path transform="translate(84 78) scale(1.66) translate(-21 -20.5)" d="${WORDMARK_PATH}" fill="${palette.ink}" />`
-  const logoTab =
-    logo && festive
-      ? '<path fill="#E3CA91" d="M64,28 h224 v102 q0,14 -14,14 h-196 q-14,0 -14,-14 Z" />'
-      : ''
+      : `<path transform="translate(${LEFT} 76) scale(1.6) translate(-21 -20.5)" d="${WORDMARK_PATH}" fill="${palette.ink}" />`
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
-    <linearGradient id="paper">
-      <stop stop-color="${palette.bg}" stop-opacity="1" />
-      <stop offset=".37" stop-color="${palette.bg}" stop-opacity=".96" />
-      <stop offset=".73" stop-color="${palette.bg}" stop-opacity=".12" />
-      <stop offset="1" stop-color="${palette.bg}" stop-opacity=".10" />
-    </linearGradient>
     <linearGradient id="bronze" x1="0" y1="0" x2=".9" y2="1">
       ${FEATURED_SECTOR.stops.map(([offset, color]) => '<stop offset="' + offset + '" stop-color="' + color + '" />').join('')}
     </linearGradient>
+    <linearGradient id="wash">
+      <stop offset=".10" stop-color="${palette.block}"/>
+      <stop offset=".43" stop-color="${palette.block}" stop-opacity=".93"/>
+      <stop offset=".77" stop-color="${palette.block}" stop-opacity="0"/>
+    </linearGradient>
     <radialGradient id="shade">
-      <stop offset=".78" stop-color="#211909" stop-opacity=".18" />
-      <stop offset="1" stop-color="#211909" stop-opacity="0" />
+      <stop offset=".84" stop-color="#1e1408" stop-opacity=".34" />
+      <stop offset="1" stop-color="#1e1408" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <rect width="1200" height="630" fill="url(#paper)" />
-  <circle cx="891" cy="333" r="288" fill="url(#shade)" />
-  <clipPath id="card-clip">
-    <rect x="28" y="28" width="1144" height="574" rx="24" />
-  </clipPath>
-
-  <g clip-path="url(#card-clip)">
-    ${
-      appearance.mechanic !== 'wheel'
-        ? stationery(presetId, appearance.mechanic === 'envelope')
-        : renderOgWheelSvg({
-            sectors,
-            presetId,
-            rimStyle: appearance.rimStyle,
-            textMode: appearance.textMode,
-          })
-    }
+  <rect width="1200" height="630" fill="url(#wash)"/>
+  <g transform="translate(${WHEEL_X} 315) scale(.8) translate(-${WHEEL_X} -315)">
+  ${
+    appearance.mechanic === 'wheel'
+      ? `<circle cx="${WHEEL_X}" cy="340" r="316" fill="url(#shade)" />${renderOgWheelSvg(input)}`
+      : appearance.mechanic === 'envelope'
+        ? letter(envelope)
+        : scratchCard(envelope, palette.paper, palette.line)
+  }
   </g>
-
-  <rect x="28" y="28" width="1144" height="574" rx="24" fill="none" stroke="${palette.frameStroke}" stroke-width="1.5" />
-
   ${wordmark}
-  ${logoTab}
-  <rect x="84" y="482" width="${ctaWidth}" height="66" rx="33" fill="${palette.ctaBg}" />
+  ${festive && logo ? holidayLogo(logo.data, logo.info.width, logo.info.height) : ''}
+  ${
+    drawn?.lines
+      .map((line, i) =>
+        lettering(
+          line,
+          LEFT,
+          titleTop + drawn.step * i + drawn.size * 0.86,
+          drawn.size,
+          palette.ink
+        )
+      )
+      .join('') ?? ''
+  }
+  <rect x="${LEFT}" y="502" width="${ctaWidth}" height="66" rx="12" fill="${palette.cta}" />
 </svg>`
 
+  const picture = findBackdrop(appearance.backgroundImagePath)
   const background = photo
-    ? sharp(photo).resize(1200, 630, { fit: 'cover' })
-    : sharp({ create: { width: 1200, height: 630, channels: 3, background: palette.bg } })
+    ? sharp(photo)
+        .resize(1200, 630, { fit: 'cover' })
+        .flop(!!picture && parseInt(picture.position) < 50)
+    : sharp({ create: { width: 1200, height: 630, channels: 3, background: palette.block } })
   return background.composite([
     { input: Buffer.from(svg) },
-    ...(logo
+    ...(logo && !festive
       ? [
           {
             input: logo.data,
-            left: 84,
-            top: Math.round((festive ? 86 : 99) - logo.info.height / 2),
+            left: LEFT,
+            top: Math.round(92 - logo.info.height / 2),
           },
         ]
       : []),
     {
       input: cta.data,
-      left: Math.round(84 + (ctaWidth - cta.info.width) / 2),
-      top: Math.round(515 - cta.info.height / 2),
+      left: Math.round(LEFT + (ctaWidth - cta.info.width) / 2),
+      top: Math.round(535 - cta.info.height / 2),
     },
-    { input: title.data, left: 84, top: titleTop },
-    { input: subtitle.data, left: 84, top: titleTop + title.info.height + 30 },
+    ...(title ? [{ input: title.data, left: LEFT, top: titleTop }] : []),
+    { input: subtitle.data, left: LEFT, top: subtitleTop },
   ])
 }

@@ -32,6 +32,9 @@ interface LookupJoinedRow {
   void_reason: string | null
 }
 
+/** A longer list is no help at the desk: the page asks for a more exact number instead. */
+const LIST_LIMIT = 20
+
 function mapLookupRow(row: LookupJoinedRow, nowMs: number) {
   const snap = safeJsonParse<Partial<FrozenTermsSnapshot>>(row.terms_snapshot_json, {})
   const effectiveStatus = getEffectiveEntitlementStatus(row.status, row.expires_at_ms, nowMs)
@@ -99,7 +102,8 @@ export function lookupCertificates(
     LEFT JOIN user u ON u.id = e.redeemed_by_user_id
   `
 
-  // Sort before LIMIT so a long history never crowds out a valid certificate.
+  // Valid gifts come first. Keep identical displayed expiry minutes contiguous within each
+  // of the two groups so the last visible result can be checked against the rest of its minute.
   const byExpiry = `ORDER BY CASE WHEN e.status='ISSUED' AND e.expires_at_ms >= ?
       THEN e.expires_at_ms END ASC NULLS LAST, e.expires_at_ms DESC, e.id`
 
@@ -119,16 +123,16 @@ export function lookupCertificates(
     const rows = sqlite
       .prepare(
         `${baseSelect} WHERE ulower(e.code) = ulower(?)
-       AND l.canonical_phone LIKE ? ${byExpiry} LIMIT 30`
+       AND l.canonical_phone LIKE ? ${byExpiry}`
       )
-      .all(shared.code, `%${digits}`, nowMs) as LookupJoinedRow[]
+      .iterate(shared.code, `%${digits}`, nowMs) as Iterable<LookupJoinedRow>
     return presentLookup(rows, rawQ, nowMs, true, candidateId)
   }
 
   const exact = sqlite
     .prepare(
       `${baseSelect} WHERE e.code_mode = 'AUTO_GENERATED' AND UPPER(e.code) IN (?, ?)
-     ${byExpiry} LIMIT 20`
+     ${byExpiry}`
     )
     .all(literal, parsed.code, nowMs) as LookupJoinedRow[]
   if (exact.length) return presentLookup(exact, rawQ, nowMs, false, candidateId)
@@ -141,9 +145,9 @@ export function lookupCertificates(
       `${baseSelect} WHERE e.opaque_lookup_token = ? OR l.opaque_id = ?
        OR (? <> '' AND l.canonical_phone LIKE ?)
        OR (? <> '' AND e.code_mode = 'AUTO_GENERATED' AND instr(e.code, ?) > 0)
-     ${byExpiry} LIMIT 20`
+     ${byExpiry}`
     )
-    .all(
+    .iterate(
       token,
       token,
       phoneSuffix,
@@ -151,52 +155,70 @@ export function lookupCertificates(
       codeCore,
       codeCore,
       nowMs
-    ) as LookupJoinedRow[]
+    ) as Iterable<LookupJoinedRow>
   return presentLookup(rows, rawQ, nowMs, false, candidateId)
+}
+
+function describeCandidate(row: LookupJoinedRow, nowMs: number) {
+  const snap = safeJsonParse<Partial<FrozenTermsSnapshot>>(row.terms_snapshot_json, {})
+  return {
+    prizeNominal: snap.shortLabel || 'Подарок',
+    codeSuffix: row.code.slice(-4),
+    campaignName: row.campaign_name,
+    expiresAtMsk: formatMskDateTimeRu(row.expires_at_ms),
+    issuedAtMsk: formatMskDateTimeRu(row.issued_at_ms),
+    phoneSuffix: row.canonical_phone?.slice(-4) ?? '',
+    status: getEffectiveEntitlementStatus(row.status, row.expires_at_ms, nowMs),
+  }
 }
 
 /** A choice is valid only if it still belongs to this search. Never send a list of full
  * patient records, even for a shared code with several matching phone suffixes. */
 function presentLookup(
-  rows: LookupJoinedRow[],
+  found: Iterable<LookupJoinedRow>,
   query: string,
   nowMs: number,
   requirePhoneForStaticCode: boolean,
   candidateId?: string
 ) {
-  const matches = rows.map((r) => mapLookupRow(r, nowMs))
   const response = { query, testCodeRejected: false, requirePhoneForStaticCode }
-  if (matches.length <= 1) {
-    return {
-      ...response,
-      matches: matches.filter((item) => !candidateId || item.entitlementId === candidateId),
+  const candidates: Array<ReturnType<typeof describeCandidate> & { entitlementId: string }> = []
+  const seen = new Map<string, string>()
+  const ambiguous = new Set<string>()
+  let selected: LookupJoinedRow | undefined
+  let truncated = false
+  for (const row of found) {
+    const visible = describeCandidate(row, nowMs)
+    if (candidates.length === LIST_LIMIT) {
+      truncated = true
+      const last = candidates[LIST_LIMIT - 1]!
+      if (
+        visible.expiresAtMsk !== last.expiresAtMsk ||
+        (visible.status === 'ISSUED') !== (last.status === 'ISSUED')
+      )
+        break
     }
+    // Compare only what the desk can see, including twins beyond the visible list.
+    const key = JSON.stringify(visible)
+    const previous = seen.get(key)
+    if (previous) ambiguous.add(previous)
+    if (truncated) continue
+    const id = row.entitlement_id
+    if (previous) ambiguous.add(id)
+    else seen.set(key, id)
+    candidates.push({ entitlementId: id, ...visible })
+    if (!candidateId || candidateId === id) selected = row
   }
-  const candidates = rows.map((row, i) => {
-    const item = matches[i]!
-    return {
-      entitlementId: item.entitlementId,
-      prizeNominal: item.prizeNominal,
-      codeSuffix: item.code.slice(-4),
-      campaignName: item.campaignName,
-      expiresAtMsk: item.expiresAtMsk,
-      issuedAtMsk: formatMskDateTimeRu(row.issued_at_ms),
-      phoneSuffix: item.canonicalPhone.slice(-4),
-      status: item.status,
-    }
-  })
-  // Compare precisely what staff can see. Never open one of two indistinguishable
-  // certificates, even if a stale client submits its previously valid id.
-  const groups = Map.groupBy(candidates, ({ entitlementId: _id, ...visible }) =>
-    JSON.stringify(visible)
-  )
-  const ambiguousIds = Array.from(groups.values())
-    .filter((group) => group.length > 1)
-    .flatMap((group) => group.map((item) => item.entitlementId))
-  if (candidateId && !ambiguousIds.includes(candidateId)) {
-    return { ...response, matches: matches.filter((item) => item.entitlementId === candidateId) }
+  if (candidates.length <= 1 || (candidateId && !ambiguous.has(candidateId))) {
+    return { ...response, matches: selected ? [mapLookupRow(selected, nowMs)] : [] }
   }
-  return { ...response, matches: [], candidates, ambiguousIds }
+  return {
+    ...response,
+    matches: [],
+    candidates,
+    ambiguousIds: [...ambiguous],
+    ...(truncated ? { truncated: true } : {}),
+  }
 }
 
 /**

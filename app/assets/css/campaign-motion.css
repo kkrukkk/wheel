@@ -1,0 +1,79 @@
+/* ------------------------------------------------------------------ motion */
+/*
+ * Everything moves flat, in the plane of the screen: no turns in depth.
+ * A fresh ticket is one movement: the sheet appears whole, with its ribbon, and on a phone the stub
+ * slides out from under it while the bow draws tight. A wide ticket only appears. A claim changes what is on the ticket in place.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* The sheet lies over the stub. A stub longer than its sheet must not show above it. */
+  @keyframes stub-under {
+    from,
+    to {
+      --cut: calc(var(--cmp-card-radius) * 0.6);
+      clip-path: polygon(
+        -5rem var(--cut),
+        0 var(--cut),
+        var(--cut) 0,
+        calc(100% - var(--cut)) 0,
+        100% var(--cut),
+        calc(100% + 5rem) var(--cut),
+        calc(100% + 5rem) calc(100% + 5rem),
+        -5rem calc(100% + 5rem)
+      );
+    }
+  }
+  @keyframes stub-slide {
+    from {
+      transform: translateY(-100%);
+    }
+  }
+  /* The sheet casts its own shadow until the stub is out and the whole ticket casts one. */
+  @keyframes sheet-alone {
+    from,
+    60% {
+      box-shadow: var(--sheet-shadow);
+    }
+  }
+  /* The knot stays where it is, the loops give a little. */
+  @keyframes bow-settle {
+    from {
+      scale: 0.88;
+    }
+    55% {
+      scale: 1.05;
+    }
+  }
+  [data-arrival='draw'] {
+    animation: reme-fade-in var(--duration-fast) ease-out;
+  }
+  [data-arrival='claim'] > .gift-face > .gift-seal,
+  [data-arrival='claim'] > .ticket-actions > * {
+    animation: reme-fade-in var(--duration-base) ease-out;
+  }
+  @variant campaign-stacked {
+    [data-arrival='draw'] {
+      animation:
+        reme-fade-in var(--duration-fast) ease-out,
+        stub-under 600ms;
+    }
+    [data-arrival='draw'] > .ticket-actions {
+      animation: stub-slide 480ms 120ms cubic-bezier(0.3, 0.7, 0.2, 1) backwards;
+    }
+    [data-arrival='draw'] > .gift-face {
+      z-index: 1;
+      animation: sheet-alone 600ms ease-out;
+    }
+    [data-arrival='draw'] > .gift-ribbon > .gift-bow {
+      transform-origin: 50% 38.5%;
+      animation: bow-settle 480ms 120ms ease-in-out backwards;
+    }
+    [data-arrival='draw']::before {
+      animation: reme-fade-in 240ms 360ms ease-out backwards;
+    }
+  }
+
+  .campaign-again > .campaign-wheel,
+  .campaign-arriving :is(.campaign-headline, .campaign-wheel) {
+    animation: reme-fade-in var(--duration-base) ease-out;
+  }
+}

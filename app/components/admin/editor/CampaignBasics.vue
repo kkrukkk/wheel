@@ -2,7 +2,7 @@
 import { ArrowRight, Smartphone } from '@lucide/vue'
 import { giftMethods, giftLabels, type GiftMethod } from '~~/shared/domain/gift-delivery'
 import { changeMechanic } from '~~/shared/domain/mechanic'
-import { sectorSwatch } from '~~/shared/domain/wheel'
+import { sectorSwatch, wheelColors } from '~~/shared/domain/wheel'
 import { getPresetById } from '~~/shared/constants/presets'
 import MechanicPicker from '../MechanicPicker.vue'
 import GiftPaper from '~/components/campaign/GiftPaper.vue'
@@ -48,9 +48,9 @@ defineProps<{
 }>()
 const wheel = computed(() => draft.value.appearance.mechanic === 'wheel')
 const layouts = ['form_first', 'spin_first'] as const
-const wheelColors = computed(() => {
+const swatches = computed(() => {
   const colors = draft.value.sectors.filter((s) => s.status === 'ACTIVE').map(sectorSwatch)
-  return colors.length ? colors : getPresetById(draft.value.themePreset).wedgePalette
+  return colors.length ? colors : wheelColors(getPresetById(draft.value.themePreset).wheel, 6)
 })
 </script>
 <template>
@@ -85,8 +85,8 @@ const wheelColors = computed(() => {
           >
             <Smartphone v-if="method === 'phone'" aria-hidden="true" class="size-5 shrink-0" />
             <span v-else class="inline-flex -space-x-0.5" aria-hidden="true">
-              <MessengerLogo channel="telegram" class="max-h-5 max-w-5" />
               <MessengerLogo channel="max" class="max-h-5 max-w-5" />
+              <MessengerLogo channel="telegram" class="max-h-5 max-w-5" />
             </span>
             {{ giftLabels[method] }}
           </button>
@@ -146,7 +146,7 @@ const wheelColors = computed(() => {
                   v-if="draft.appearance.mechanic === 'wheel'"
                   :rim="draft.appearance.rimStyle"
                   :preset-id="draft.themePreset"
-                  :colors="wheelColors"
+                  :colors="swatches"
                   class="size-full motion-safe:transition-transform motion-safe:group-hover/path:rotate-45"
                 />
                 <GiftPaper
@@ -265,8 +265,8 @@ const wheelColors = computed(() => {
       <p class="text-body font-semibold text-ink">Основные условия</p>
       <UiSwitch
         v-model="draft.isGuaranteedPrize"
-        label="Гарантированный подарок каждому участнику"
-        description="Требуется хотя бы один приз без ограничения количества"
+        label="Гарантированный подарок каждому гостю"
+        description="Требуется хотя бы один подарок без ограничения количества"
       />
       <UiSwitch v-model="draft.showCountdown" label="Показывать дату окончания акции в шапке" />
       <UiSwitch
@@ -329,9 +329,14 @@ const wheelColors = computed(() => {
           <UiSelect
             v-model="draft.cooldownMode"
             label="Повторное участие по номеру"
+            :hint="
+              draft.cooldownMode === 'CLINIC_COOLDOWN_DAYS'
+                ? 'Не выдаём подарок здесь, если гость недавно получил его в любой акции клиники. В других акциях паузу включают отдельно.'
+                : undefined
+            "
             :options="[
               { value: 'INDEPENDENT', label: '1 раз в этой акции' },
-              { value: 'CLINIC_COOLDOWN_DAYS', label: 'Пауза между всеми акциями' },
+              { value: 'CLINIC_COOLDOWN_DAYS', label: 'Пауза после любой акции' },
             ]"
           />
           <UiInput
@@ -357,8 +362,8 @@ const wheelColors = computed(() => {
               value: 'PHONE_BOUND',
               label:
                 withBots && !draft.appearance.botPhoneRequired
-                  ? 'Только участнику, без номера — по личному коду'
-                  : 'Только по номеру участника',
+                  ? 'Только гостю, без номера — по личному коду'
+                  : 'Только по номеру гостя',
             },
             { value: 'TRANSFERABLE', label: 'Можно передать другому' },
           ]"
@@ -367,7 +372,7 @@ const wheelColors = computed(() => {
         <UiSelect
           v-if="wheel"
           v-model="draft.exhaustedSectorMode"
-          label="Когда закончился тираж приза"
+          label="Когда подарок закончился"
           :options="[
             { value: 'MARK_DEPLETED', label: 'Оставить с пометкой «Разобран»' },
             { value: 'AUTO_HIDE', label: 'Убрать с колеса' },

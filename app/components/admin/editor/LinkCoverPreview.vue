@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { linkCoverSchema, type CampaignEditorPayload } from '~~/shared/schemas/campaign'
-import { campaignPreview } from '~/utils/campaignPreview'
+import { campaignPreviewSectors } from '~/utils/campaignPreview'
 import UiButton from '~/components/ui/UiButton.vue'
 
 const props = defineProps<{ draft: CampaignEditorPayload }>()
@@ -19,7 +19,7 @@ onBeforeUnmount(clearPreview)
 // the image does not need to request a new bitmap.
 const artwork = computed(() => {
   const { themePreset, appearance, isGuaranteedPrize } = props.draft
-  const { sectors } = campaignPreview(props.draft, 'preview', 'DRAFT')
+  const sectors = campaignPreviewSectors(props.draft)
   const parsed = linkCoverSchema.safeParse({
     presetId: themePreset,
     appearance,

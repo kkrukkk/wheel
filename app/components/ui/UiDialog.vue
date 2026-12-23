@@ -49,7 +49,6 @@ watch(
     const measure = () => {
       bodyScrollable.value = element.scrollHeight > element.clientHeight
     }
-    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     onCleanup(() => observer.disconnect())
@@ -122,7 +121,7 @@ const maxWidthClass = computed(() => {
     <DialogPortal to="body">
       <DialogOverlay class="reme-overlay fixed inset-0 z-overlay bg-scrim/45" />
       <DialogContent
-        v-bind="description ? {} : { 'aria-describedby': undefined }"
+        v-bind="description || $slots.description ? {} : { 'aria-describedby': undefined }"
         class="dialog-panel fixed top-1/2 left-1/2 z-dialog flex max-h-[min(88dvh,calc(100dvh-2*max(1rem,env(safe-area-inset-top),env(safe-area-inset-bottom))))] w-[calc(100%-2*max(1rem,env(safe-area-inset-left),env(safe-area-inset-right)))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-card border border-border bg-surface p-4 text-ink shadow-[var(--shadow-popover)] focus:outline-none sm:p-6"
         :class="[maxWidthClass, { 'dialog-sheet': mobileSheet }]"
         @focusin="revealFocus"
@@ -146,10 +145,10 @@ const maxWidthClass = computed(() => {
             <X aria-hidden="true" class="size-4" />
           </DialogClose>
           <DialogDescription
-            v-if="description"
+            v-if="description || $slots.description"
             class="col-span-2 mt-1 text-body text-pretty text-ink-secondary wrap-anywhere dense:text-data"
           >
-            {{ typo(description) }}
+            <slot name="description">{{ typo(description) }}</slot>
           </DialogDescription>
         </div>
 
@@ -181,6 +180,7 @@ const maxWidthClass = computed(() => {
     bottom: 0;
     translate: -50% 0;
     width: 100%;
+    max-height: calc(100dvh - max(1rem, env(safe-area-inset-top)));
     max-width: none;
     border-end-start-radius: 0;
     border-end-end-radius: 0;
@@ -209,5 +209,28 @@ const maxWidthClass = computed(() => {
 
 .dialog-panel[data-state='closed'] {
   animation: reme-pop-out var(--duration-fast) var(--ease-out-standard) both;
+}
+
+/* A bottom sheet stays attached to the bottom edge, including during dismissal. */
+@media (max-width: 40rem) and (min-height: 30rem) and (prefers-reduced-motion: no-preference) {
+  @keyframes sheet-enter {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes sheet-exit {
+    to {
+      transform: translateY(100%);
+    }
+  }
+
+  .dialog-sheet[data-state='open'] {
+    animation-name: sheet-enter;
+  }
+
+  .dialog-sheet[data-state='closed'] {
+    animation: sheet-exit var(--duration-fast) ease-in both;
+  }
 }
 </style>

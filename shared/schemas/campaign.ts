@@ -1,4 +1,10 @@
-import { mechanics, mechanicCopy, type Mechanic } from '../domain/mechanic'
+import {
+  mechanics,
+  mechanicCopy,
+  readMechanic,
+  readStockCopy,
+  type Mechanic,
+} from '../domain/mechanic'
 import { giftMethods, readGiftMethod } from '../domain/gift-delivery'
 import { z } from 'zod'
 import {
@@ -12,12 +18,13 @@ import {
   VALIDITY_MODES,
 } from '../constants/domain'
 import {
-  CURATED_PRESETS,
+  getPresetById,
+  HEADER_STYLES,
   PRESET_IDS,
   WHEEL_RIM_STYLES,
   type PresetId,
-  type WheelRimStyle,
 } from '../constants/presets'
+import { WHEEL_TEXT_MODES, wheelColors } from '../domain/wheel'
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/
@@ -57,11 +64,12 @@ const campaignFormFieldSchema = z.object({
 export type CampaignFormField = z.infer<typeof campaignFormFieldSchema>
 
 export const appearanceConfigSchema = z.object({
-  mechanic: z.enum(mechanics).default('wheel'),
+  mechanic: z.preprocess(readMechanic, z.enum(mechanics)).default('wheel'),
   giftMethod: z.preprocess(readGiftMethod, z.enum(giftMethods)).default('phone'),
   botPhoneRequired: z.boolean().default(true),
+  headerStyle: z.enum(HEADER_STYLES).default('plain'),
   rimStyle: z.enum(WHEEL_RIM_STYLES).default('architectural'),
-  textMode: z.enum(['auto', 'tangential', 'radial']).default('auto'),
+  textMode: z.enum(WHEEL_TEXT_MODES).default('auto'),
   allowRespin: z.boolean().default(false),
   compareLayouts: z.boolean().default(false),
   pageLayout: z.enum(['form_first', 'spin_first']).default('form_first'),
@@ -73,19 +81,25 @@ export const appearanceConfigSchema = z.object({
     .default('Подарки к вашему визиту'),
   subtitle: z.string().trim().max(320).default(''),
   ctaLabel: z
-    .string()
-    .trim()
-    .min(1, 'Укажите текст кнопки.')
-    .max(60, 'Текст кнопки — до 60 символов.')
+    .preprocess(
+      readStockCopy,
+      z.string().trim().min(1, 'Укажите текст кнопки.').max(60, 'Текст кнопки — до 60 символов.')
+    )
     .default(mechanicCopy.wheel.ctaLabel),
   showLogo: z.boolean().default(true),
+  // Kept so that saved campaigns and versions still parse. The theme sets every colour now.
   accentColor: z.string().regex(HEX_COLOR_RE).default('#5A5037'),
   backgroundImagePath: z.string().trim().max(260).nullable().optional(),
+  // Kept for saved campaigns: words no longer lie on the photograph, so nothing dims it.
   backgroundOverlay: z.boolean().default(true),
   logoImagePath: z.string().trim().max(260).nullable().optional(),
   ogImagePath: z.string().trim().max(260).nullable().optional(),
-  metaTitle: z.string().trim().max(120).default(mechanicCopy.wheel.metaTitle),
-  metaDescription: z.string().trim().max(260).default(mechanicCopy.wheel.metaDescription),
+  metaTitle: z
+    .preprocess(readStockCopy, z.string().trim().max(120))
+    .default(mechanicCopy.wheel.metaTitle),
+  metaDescription: z
+    .preprocess(readStockCopy, z.string().trim().max(260))
+    .default(mechanicCopy.wheel.metaDescription),
 })
 export type AppearanceConfig = z.infer<typeof appearanceConfigSchema>
 
@@ -307,7 +321,7 @@ export const campaignEditorPayloadSchema = z.object({
   validityFixedDate: optionalYmdDateSchema,
   validityRelativeDays: z.number().int().min(1).max(365).nullable().optional(),
   redemptionHardCutoffDate: optionalYmdDateSchema,
-  themePreset: z.enum(PRESET_IDS).default('brandbook-olive'),
+  themePreset: z.enum(PRESET_IDS).default(PRESET_IDS[0]),
   appearance: appearanceConfigSchema,
   form: formConfigSchema,
   legal: legalConfigSchema,
@@ -347,7 +361,10 @@ export type LinkCover = z.infer<typeof linkCoverSchema>
 
 export const createCampaignSchema = z.object({
   mechanic: appearanceConfigSchema.shape.mechanic,
-  presetId: z.enum(PRESET_IDS).default('brandbook-olive'),
+  presetId: z
+    .enum(PRESET_IDS)
+    .refine((id) => !getPresetById(id).retired, 'Выберите тему из текущей коллекции.')
+    .default(PRESET_IDS[0]),
   name: z.string().trim().min(2).max(120).optional(),
   slug: z.string().trim().toLowerCase().regex(SLUG_RE).optional(),
 })
@@ -358,7 +375,7 @@ export function defaultFormFields(
   const phone: CampaignFormField = {
     id: 'fld-phone',
     key: 'phone',
-    label: 'Номер телефона',
+    label: 'Телефон для сертификата',
     type: 'tel',
     enabled: true,
     required: true,
@@ -406,12 +423,10 @@ export function buildDefaultAppearance(
   presetId: PresetId,
   mechanic: Mechanic = 'wheel'
 ): AppearanceConfig {
-  const preset = CURATED_PRESETS.find((p) => p.id === presetId) ?? CURATED_PRESETS[0]!
   return appearanceConfigSchema.parse({
     mechanic,
     ...mechanicCopy[mechanic],
-    rimStyle: preset.rimStyle as WheelRimStyle,
-    accentColor: preset.accentColor,
+    rimStyle: getPresetById(presetId).rimStyle,
   })
 }
 
@@ -426,8 +441,7 @@ export function buildDefaultResult(sqnsUrl?: string): ResultConfig {
 }
 
 export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
-  const preset = CURATED_PRESETS.find((p) => p.id === presetId) ?? CURATED_PRESETS[0]!
-  const c = (idx: number) => preset.wedgePalette[idx % preset.wedgePalette.length] ?? '#FFFFFF'
+  const colors = wheelColors(getPresetById(presetId).wheel, 6)
   const massage = '45 минут авторского массажа лица, шеи и декольте'
   return [
     {
@@ -437,7 +451,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: 'BELLARTI',
       fullTitle: 'Сертификат 6 000 ₽ на процедуру BELLARTI «Белая коза»',
       serviceLine: 'на процедуру BELLARTI «Белая коза»',
-      colorHex: c(0),
+      colorHex: colors[0]!,
       prizeType: 'FIXED_DISCOUNT',
       prizeValue: '6000',
       minCheckRub: 18000,
@@ -461,7 +475,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: 'BELLARTI',
       fullTitle: 'Сертификат 4 000 ₽ на процедуру BELLARTI «Белая коза»',
       serviceLine: 'на процедуру BELLARTI «Белая коза»',
-      colorHex: c(1),
+      colorHex: colors[1]!,
       prizeType: 'FIXED_DISCOUNT',
       prizeValue: '4000',
       minCheckRub: 12000,
@@ -485,14 +499,14 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: '45 минут',
       fullTitle: `${massage} в подарок`,
       serviceLine: `${massage} в подарок`,
-      colorHex: c(2),
+      colorHex: colors[2]!,
       prizeType: 'FREE_SERVICE_OR_GIFT',
       benefitKind: 'GIFT',
       valuationRub: 2500,
       prizeValue: massage,
       minCheckRub: null,
       maxDiscountRub: null,
-      eligibleServices: 'Авторский массаж лица и шеи',
+      eligibleServices: 'Авторский массаж лица, шеи и декольте',
       weight: 18,
       stockCap: 15,
       issuedCount: 0,
@@ -511,7 +525,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: 'инъекции',
       fullTitle: 'Сертификат 3 000 ₽ на инъекционную косметологию',
       serviceLine: 'на инъекционную косметологию в Re’Me Clinic',
-      colorHex: c(3),
+      colorHex: colors[3]!,
       prizeType: 'FIXED_DISCOUNT',
       prizeValue: '3000',
       minCheckRub: 10000,
@@ -535,7 +549,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: 'Morpheus8',
       fullTitle: 'Скидка 10% на RF-лифтинг Morpheus8',
       serviceLine: 'на аппаратный RF-лифтинг Morpheus8',
-      colorHex: c(4),
+      colorHex: colors[4]!,
       prizeType: 'PERCENT_DISCOUNT',
       prizeValue: '10',
       minCheckRub: null,
@@ -559,7 +573,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       shortSublabel: 'уход Re’Me',
       fullTitle: 'Сертификат 1 500 ₽ на уходовые процедуры Re’Me Clinic',
       serviceLine: 'на уходовые процедуры Re’Me Clinic',
-      colorHex: c(5),
+      colorHex: colors[5]!,
       prizeType: 'FIXED_DISCOUNT',
       prizeValue: '1500',
       minCheckRub: null,

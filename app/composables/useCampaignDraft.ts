@@ -80,6 +80,19 @@ export function useCampaignDraft(detailRes: Ref<AdminCampaignDetailResponse | un
     conflict.value = undefined
   }
 
+  /**
+   * The operator compared both versions and keeps theirs. It takes the revision they have just
+   * seen: with the old one every later save would be refused, and the edits could not be saved.
+   */
+  function keepMine() {
+    if (!conflict.value) return
+    const { editor } = conflict.value.campaign
+    detailRes.value = conflict.value
+    savedDraft.value = JSON.stringify(editor)
+    draft.value.editRevision = editor.editRevision
+    conflict.value = undefined
+  }
+
   async function guarded<T>(operation: () => Promise<T>) {
     try {
       return await operation()
@@ -142,6 +155,7 @@ export function useCampaignDraft(detailRes: Ref<AdminCampaignDetailResponse | un
     discard,
     conflict,
     loadLatest,
+    keepMine,
     stageVersion,
   }
 }

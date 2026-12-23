@@ -16,16 +16,12 @@ const props = withDefaults(
     screenState: PublicScreenState
     resultStatus?: EntitlementStatus
     wonSectorId?: string | null
-
     selectedSectorId?: string | null
-    editPrize?: (id: string) => void
   }>(),
   {
     resultStatus: 'ISSUED',
     wonSectorId: null,
-
     selectedSectorId: null,
-    editPrize: undefined,
   }
 )
 
@@ -43,11 +39,8 @@ const campaignRef = ref<InstanceType<typeof CampaignPage> | null>(null)
 let observer: ResizeObserver | null = null
 onMounted(() => {
   if (!hostRef.value || typeof ResizeObserver === 'undefined') return
-  const rect = hostRef.value.getBoundingClientRect()
-  if (rect.width > 0) hostWidth.value = rect.width
-  if (rect.height > 0) hostHeight.value = rect.height
-  observer = new ResizeObserver((entries) => {
-    const cr = entries[0]?.contentRect
+  observer = new ResizeObserver(([entry]) => {
+    const cr = entry?.contentRect
     if (cr && cr.width > 0) hostWidth.value = cr.width
     if (cr && cr.height > 0) hostHeight.value = cr.height
   })
@@ -91,6 +84,7 @@ const previewKey = computed(() =>
   ].join(':')
 )
 defineExpose({
+  testActive: computed(() => campaignRef.value?.testActive),
   resetTest: () => {
     turn.value++
   },
@@ -130,7 +124,6 @@ defineExpose({
             :won-sector-id="wonSectorId"
             :preview-draw="previewDraw"
             :selected-sector-id="selectedSectorId"
-            :edit-prize="editPrize"
             @spin-complete="emit('spinComplete', $event)"
           />
         </div>

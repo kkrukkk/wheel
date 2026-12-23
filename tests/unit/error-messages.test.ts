@@ -71,7 +71,7 @@ describe('Russian error messages: no library English reaches staff', () => {
       (p) => (p.legal.privacyPolicyUrl = 'политика'),
       /^Предложение → Ссылка на политику конфиденциальности: укажите полную ссылку/,
     ],
-    ['empty prize label', (p) => (p.sectors[1]!.shortLabel = ''), /^Подарки → приз 2 → Надпись/],
+    ['empty prize label', (p) => (p.sectors[1]!.shortLabel = ''), /^Подарки → подарок 2 → Надпись/],
     ['empty headline', (p) => (p.appearance.headline = ''), /^Предложение → Заголовок страницы/],
     [
       'zero cooldown',
@@ -129,7 +129,9 @@ describe('Russian error messages: no library English reaches staff', () => {
     expect(detail.message).toBe('Укажите надпись на колесе.')
     const issue = editorIssueAt('SERVER', parseEditorPath(detail.path), 'campaign', detail.message)
     expect(issue.text).toBe('Укажите надпись на колесе.')
-    expect(issue.summary).toBe('Подарки → приз 2 → Надпись на колесе: укажите надпись на колесе.')
+    expect(issue.summary).toBe(
+      'Подарки → подарок 2 → Надпись на колесе: укажите надпись на колесе.'
+    )
   })
 
   it('smaller admin forms get a label and a Russian sentence', () => {
@@ -162,7 +164,7 @@ describe('Readiness issues point at their field', () => {
     p.sectors[2]!.weight = 0
     const issue = validateCampaignConfig(p).issues.find((i) => i.code === 'ZERO_WEIGHT_ACTIVE')!
     expect(issue).toMatchObject({ field: 'sectors.weight', sectorIndex: 2 })
-    expect(issue.message.startsWith(`Приз «${p.sectors[2]!.shortLabel}»:`)).toBe(true)
+    expect(issue.message.startsWith(`Подарок «${p.sectors[2]!.shortLabel}»:`)).toBe(true)
     const editorIssue = editorIssueFromValidation(issue, (i) => p.sectors[i]?.shortLabel)
     expect(editorIssue).toMatchObject({ tab: 'sectors', target: 'sectors.weight', sectorIndex: 2 })
     expect(editorIssue.text).toBe('Укажите вес от 1 до 9999.')

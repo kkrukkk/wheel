@@ -88,7 +88,7 @@ export function formatExhaustedTelegramText(params: {
 }): string {
   const base = params.appOrigin.replace(/\/$/, '')
   return [
-    'Призовой фонд акции исчерпан',
+    'Подарки акции закончились',
     '',
     `Акция: ${params.campaignName}`,
     'Новые прокрутки остановлены до пополнения лимитов.',
