@@ -4,7 +4,7 @@ import { campaignTheme } from '~/utils/campaignTheme'
 import CampaignBrand from './CampaignBrand.vue'
 import RemeMark from '~/components/brand/RemeMark.vue'
 import { backdropPath, presetBackdrop } from '~~/shared/constants/campaign-art'
-import { getPresetById, type CampaignViewModel } from '~~/shared/constants/presets'
+import { getPresetById, type CampaignLook } from '~~/shared/constants/presets'
 
 /**
  * A full-page message in the campaign's own preset and frame: a 404, a failed load or a
@@ -16,7 +16,7 @@ const props = withDefaults(
     title: string
     description: string
     presetId?: string
-    campaign?: CampaignViewModel | null
+    campaign?: CampaignLook | null
     /** Hide the Tilda page's own chrome duplicate: an embed has no header. */
     embedded?: boolean
   }>(),

@@ -2,6 +2,7 @@ import { giftLabels, type GiftMethod } from './gift-delivery'
 import { headerStyleLabels, type HeaderStyle } from '../constants/presets'
 import { formatMskDateYmdToRu } from './msk'
 import { wheelTextModeLabels, type WheelTextMode } from './wheel'
+import { eventDayLabel, inviteEvent } from './invite'
 import type { CampaignEditorPayload, SectorEditorInput } from '../schemas/campaign'
 
 // Server-managed fields have no bearing on the offer a marketer is reviewing.
@@ -59,6 +60,8 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
       showLogo,
       rimStyle,
       backgroundImagePath,
+      event,
+      quiz,
       // Saved by earlier versions, drawn by none.
       backgroundOverlay: _backgroundOverlay,
       accentColor: _accentColor,
@@ -82,6 +85,8 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
     allowRespin,
     headline,
     ctaLabel,
+    event: inviteEvent({ mechanic, event }),
+    quiz: mechanic === 'quiz' ? quiz : undefined,
     textMode,
     headerStyle,
     showLogo,
@@ -106,6 +111,9 @@ export function campaignChanges(before: CampaignEditorPayload, after: CampaignEd
   compare('Адрес', a.slug, b.slug)
   compare('Начало', a.startsAtDate, b.startsAtDate, formatMskDateYmdToRu)
   compare('Окончание', a.endsAtDate, b.endsAtDate, formatMskDateYmdToRu)
+  const eventText = (e: typeof a.event) => e && `${eventDayLabel(e)} · ${e.place}`
+  compare('Мероприятие', eventText(a.event), eventText(b.event))
+  compare('Вопросы подбора', a.quiz, b.quiz)
   compare('Заголовок', a.headline, b.headline)
   compare('Порядок участия', a.pageLayout, b.pageLayout, (v) =>
     v === 'spin_first' ? 'сначала подарок' : 'сначала телефон'

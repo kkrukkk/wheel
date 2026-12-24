@@ -1,0 +1,1 @@
+ALTER TABLE `clinic_settings` ADD `review_links_json` text DEFAULT '{}' NOT NULL;

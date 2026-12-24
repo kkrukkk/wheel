@@ -142,7 +142,7 @@ export function computeRelativeMskExpiryMs(
   return relativeEnd
 }
 
-interface CertificateValidity {
+export interface CertificateValidity {
   validityMode: ValidityMode
   validityFixedDate?: string | null
   validityRelativeDays?: number | null

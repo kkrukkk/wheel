@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ArrowRight, Smartphone } from '@lucide/vue'
 import { giftMethods, giftLabels, type GiftMethod } from '~~/shared/domain/gift-delivery'
-import { changeMechanic } from '~~/shared/domain/mechanic'
+import { inviteEvent, matchEventCopy } from '~~/shared/domain/invite'
+import { switchMechanic } from '~~/shared/domain/switch-mechanic'
+import { CLINIC_PLACE } from '~~/shared/constants/clinic'
 import { sectorSwatch, wheelColors } from '~~/shared/domain/wheel'
 import { getPresetById } from '~~/shared/constants/presets'
 import MechanicPicker from '../MechanicPicker.vue'
+import QuizEditor from './QuizEditor.vue'
 import GiftPaper from '~/components/campaign/GiftPaper.vue'
 import MessengerLogo from '~/components/campaign/MessengerLogo.vue'
 import MiniWheelIcon from '~/components/wheel/MiniWheelIcon.vue'
@@ -32,7 +35,7 @@ function setMethod(method: GiftMethod) {
   }
   appearance.giftMethod = method
   if (method === 'phone') {
-    Object.assign(appearance, phoneLayouts.get(appearance))
+    if (!quiz.value) Object.assign(appearance, phoneLayouts.get(appearance))
     return
   }
   appearance.pageLayout = 'spin_first'
@@ -42,11 +45,25 @@ const implicitEnd = computed(() =>
   draft.value.endsAtDate ? null : editorIssuanceEndMs(draft.value)
 )
 const campaignAdvancedOpen = defineModel<boolean>('expanded', { required: true })
+const openQuestion = defineModel<number | null>('question', { required: true })
 defineProps<{
   published: boolean
   fieldError: (target: string, sectorIndex?: number) => string | null
 }>()
 const wheel = computed(() => draft.value.appearance.mechanic === 'wheel')
+const invite = computed(() => draft.value.appearance.mechanic === 'invite')
+const quiz = computed(() => draft.value.appearance.mechanic === 'quiz')
+const event = computed(() => inviteEvent(draft.value.appearance))
+// Switching the event off by mistake must not cost its date and place.
+const lastEvent = shallowRef<Appearance['event']>(null)
+function setEvent(on: boolean) {
+  const { appearance } = draft.value
+  if (!on) lastEvent.value = appearance.event
+  appearance.event = on
+    ? (lastEvent.value ?? { date: '', time: '19:00', place: CLINIC_PLACE })
+    : null
+  matchEventCopy(draft.value)
+}
 const layouts = ['form_first', 'spin_first'] as const
 const swatches = computed(() => {
   const colors = draft.value.sectors.filter((s) => s.status === 'ACTIVE').map(sectorSwatch)
@@ -66,9 +83,45 @@ const swatches = computed(() => {
 
     <MechanicPicker
       :model-value="draft.appearance.mechanic"
-      @update:model-value="changeMechanic(draft.appearance, $event)"
+      @update:model-value="switchMechanic(draft, $event)"
     />
-    <section class="space-y-3" aria-labelledby="participation-path">
+    <section v-if="invite" class="space-y-3" aria-label="Приглашение">
+      <p class="text-label text-pretty text-ink-secondary">
+        Гость сразу видит подарок, оставляет номер и получает билет. Без розыгрыша.
+      </p>
+      <UiSwitch
+        :model-value="!!event"
+        label="Это мероприятие"
+        description="На билете будут дата, время и место, а вместо записи кнопка «В календарь»."
+        @update:model-value="setEvent"
+      />
+      <template v-if="event">
+        <div class="grid grid-cols-2 gap-3">
+          <UiInput
+            v-model="event.date"
+            data-field="appearance.event.date"
+            type="date"
+            label="Дата"
+            :error="fieldError('appearance.event.date')"
+          />
+          <UiInput
+            v-model="event.time"
+            data-field="appearance.event.time"
+            type="time"
+            label="Начало (МСК)"
+            :error="fieldError('appearance.event.time')"
+          />
+        </div>
+        <UiInput
+          v-model="event.place"
+          data-field="appearance.event.place"
+          label="Место"
+          :maxlength="160"
+          :error="fieldError('appearance.event.place')"
+        />
+      </template>
+    </section>
+    <section v-else class="space-y-3" aria-labelledby="participation-path">
       <h3 id="participation-path" class="sr-only">Участие</h3>
       <fieldset data-field="appearance.giftMethod" class="min-w-0">
         <legend class="mb-1.5 text-label font-medium text-ink-secondary">
@@ -101,7 +154,8 @@ const swatches = computed(() => {
       </fieldset>
       <template v-if="withBots">
         <p class="text-label text-pretty text-ink-secondary">
-          После розыгрыша гость выбирает мессенджер и подтверждает согласие в чате.
+          После {{ quiz ? 'подбора' : 'розыгрыша' }} гость выбирает мессенджер и подтверждает
+          согласие в чате.
         </p>
         <UiSwitch
           v-model="draft.appearance.botPhoneRequired"
@@ -113,7 +167,7 @@ const swatches = computed(() => {
           "
         />
       </template>
-      <div v-else class="@container/steps" data-field="appearance.pageLayout">
+      <div v-else-if="!quiz" class="@container/steps" data-field="appearance.pageLayout">
         <p class="mb-1.5 text-label font-medium text-ink-secondary">Первый шаг</p>
         <div
           class="grid grid-cols-2 gap-2 @max-[18rem]/steps:grid-cols-1"
@@ -174,11 +228,13 @@ const swatches = computed(() => {
         </p>
       </div>
       <UiSwitch
+        v-if="!quiz"
         v-model="draft.appearance.allowRespin"
         label="Вторая попытка"
         description="Можно выбрать один из двух подарков в течение пяти минут с первого розыгрыша."
       />
     </section>
+    <QuizEditor v-if="quiz" v-model="draft" v-model:open="openQuestion" :field-error="fieldError" />
     <section class="space-y-3 border-t border-border pt-4" aria-label="Текст первого экрана">
       <h3 class="text-body font-semibold">Текст для гостя</h3>
       <UiTextarea
@@ -195,7 +251,7 @@ const swatches = computed(() => {
         data-field="appearance.ctaLabel"
         :error="fieldError('appearance.ctaLabel')"
         :maxlength="60"
-        label="Текст кнопки"
+        :label="quiz ? 'Текст кнопки на картинке ссылки' : 'Текст кнопки'"
       />
     </section>
     <h3 class="border-t border-border pt-4 text-body font-semibold">Сроки · МСК</h3>
@@ -226,12 +282,15 @@ const swatches = computed(() => {
       />
     </div>
 
-    <div class="grid grid-cols-1 gap-3 @md:grid-cols-2">
+    <p v-if="event" class="text-label text-pretty text-ink-secondary">
+      Приглашения выдаются и действуют до конца дня мероприятия.
+    </p>
+    <div v-else class="grid grid-cols-1 gap-3 @md:grid-cols-2">
       <UiSelect
         v-model="draft.validityMode"
         label="Срок действия сертификата"
         :options="[
-          { value: 'RELATIVE_DAYS', label: 'Дней с момента выигрыша' },
+          { value: 'RELATIVE_DAYS', label: 'Дней с момента получения' },
           { value: 'FIXED_DATE', label: 'До конкретной даты' },
         ]"
       />
@@ -264,6 +323,7 @@ const swatches = computed(() => {
     <div class="space-y-3 border-t border-border pt-4">
       <p class="text-body font-semibold text-ink">Основные условия</p>
       <UiSwitch
+        v-if="!invite"
         v-model="draft.isGuaranteedPrize"
         label="Гарантированный подарок каждому гостю"
         description="Требуется хотя бы один подарок без ограничения количества"
@@ -280,7 +340,11 @@ const swatches = computed(() => {
       <UiDisclosureToggle
         v-model:open="campaignAdvancedOpen"
         controls="campaign-advanced-panel"
-        label="Расширенные настройки (адрес ссылки, повторы, сроки и сравнение)"
+        :label="
+          invite || quiz
+            ? 'Расширенные настройки (адрес ссылки и повторы)'
+            : 'Расширенные настройки (адрес ссылки, повторы, сроки и сравнение)'
+        "
       />
 
       <div
@@ -289,7 +353,7 @@ const swatches = computed(() => {
         class="mt-3 space-y-3.5 border-l-2 border-border pl-3.5"
       >
         <UiSwitch
-          v-if="!withBots"
+          v-if="!withBots && !invite && !quiz"
           v-model="draft.appearance.compareLayouts"
           label="Сравнить первые экраны 50/50"
           description="На узких экранах порядок участия выбирается случайно и сохраняется до конца сеанса."
@@ -313,7 +377,7 @@ const swatches = computed(() => {
           <template #prefix><span class="ps-3 pe-2">/c/</span></template>
         </UiInput>
 
-        <div v-if="draft.validityMode === 'RELATIVE_DAYS'">
+        <div v-if="draft.validityMode === 'RELATIVE_DAYS' && !event">
           <UiInput
             :model-value="draft.redemptionHardCutoffDate ?? ''"
             data-field="redemptionHardCutoffDate"

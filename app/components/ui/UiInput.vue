@@ -11,7 +11,7 @@ const props = withDefaults(
     hint?: string
     optionalLabel?: string
     error?: string | null
-    type?: 'text' | 'tel' | 'email' | 'password' | 'number' | 'search' | 'url' | 'date'
+    type?: 'text' | 'tel' | 'email' | 'password' | 'number' | 'search' | 'url' | 'date' | 'time'
     placeholder?: string
     autocomplete?: string
     inputmode?: 'text' | 'tel' | 'email' | 'numeric' | 'decimal' | 'url' | 'search'

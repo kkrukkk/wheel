@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import type { EntitlementEffectiveStatus } from '~~/shared/constants/domain'
-import { formatEntitlementStatusRu } from '~~/shared/domain/entitlement-state'
+import { ARRIVAL_LABEL, formatEntitlementStatusRu } from '~~/shared/domain/entitlement-state'
 
-const props = defineProps<{ status: EntitlementEffectiveStatus }>()
-const state = computed(() => formatEntitlementStatusRu(props.status))
+const props = defineProps<{
+  status: EntitlementEffectiveStatus
+  /** A ticket to an event: its guest arrives, there is nothing to redeem. */
+  event?: boolean
+}>()
+const state = computed(() =>
+  formatEntitlementStatusRu(props.status, props.event ? ARRIVAL_LABEL : undefined)
+)
 const colors = {
   success: 'text-status-success',
   warning: 'text-status-warning',

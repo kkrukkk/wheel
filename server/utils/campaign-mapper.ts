@@ -9,7 +9,9 @@ import type {
   PrizeType,
   ValidityMode,
 } from '../../shared/constants/domain'
+import { reviewLinks } from '../../shared/domain/after-visit'
 import { getPresetById, type PresetId } from '../../shared/constants/presets'
+import { effectiveValidity, inviteEvent } from '../../shared/domain/invite'
 import { getEffectiveEntitlementStatus } from '../../shared/domain/entitlement-state'
 import {
   formatCampaignCountdownMsk,
@@ -20,6 +22,7 @@ import {
   formatValidityRu,
   issuanceEndMs,
   minimumRetentionDays,
+  mskDateEndInclusiveMs,
 } from '../../shared/domain/msk'
 import { buildSqnsBookingUrl } from '../../shared/domain/sqns'
 import { isSectorDepleted, resolveVisibleWheelSectors } from '../../shared/domain/wheel'
@@ -40,6 +43,7 @@ import {
   type AppearanceConfig,
   type CampaignEditorPayload,
   type FormConfig,
+  type InviteEvent,
   type LegalConfig,
   type OfferRules,
   type PrizePayload,
@@ -122,6 +126,7 @@ interface DbClinicSettingsRow {
   default_sqns_booking_url: string
   clinic_ip_allowlist: string
   data_retention_days: number
+  review_links_json: string
   updated_at_ms: number
 }
 
@@ -259,13 +264,23 @@ export function parseSectorConfigs(row: DbSectorRow): {
   }
 }
 
+/** An unreadable event closes the campaign through `parseCampaignConfigs`, so it has no terms here. */
+function campaignEvent(row: DbCampaignRow): InviteEvent | null {
+  const saved = configObject(row.appearance_config_json)
+  if (saved?.mechanic !== 'invite') return null
+  return appearanceConfigSchema.shape.event.safeParse(saved.event).data ?? null
+}
+
 export function campaignValidity(row: DbCampaignRow) {
-  return {
-    validityMode: row.validity_mode,
-    validityFixedDate: row.validity_fixed_date,
-    validityRelativeDays: row.validity_relative_days,
-    redemptionHardCutoffDate: row.redemption_hard_cutoff_date,
-  }
+  return effectiveValidity(
+    {
+      validityMode: row.validity_mode,
+      validityFixedDate: row.validity_fixed_date,
+      validityRelativeDays: row.validity_relative_days,
+      redemptionHardCutoffDate: row.redemption_hard_cutoff_date,
+    },
+    campaignEvent(row)
+  )
 }
 
 export function formatValidityDisplay(row: DbCampaignRow): string {
@@ -338,6 +353,7 @@ function sectorRowToEditorInput(row: DbSectorRow): SectorEditorInput {
     bookingLabel: override.bookingLabel,
     sqnsUrlOverride: override.sqnsUrl ?? '',
     resultImagePath: override.imagePath ?? null,
+    quizAnswers: rules.quizAnswers,
   }
 }
 
@@ -454,6 +470,7 @@ export function buildPublicCampaignDTO(
     publicState = 'exhausted'
   }
 
+  const event = inviteEvent(appearance)
   const effectiveSqns = buildSqnsBookingUrl(
     result.sqnsBookingUrl || settings.default_sqns_booking_url,
     campaign.slug
@@ -465,7 +482,8 @@ export function buildPublicCampaignDTO(
     name: appearance.headline,
     status: campaign.status,
     publicState,
-    isGuaranteedPrize: Boolean(campaign.is_guaranteed_prize),
+    // An invitation has no such promise to make: its places may run out.
+    isGuaranteedPrize: Boolean(campaign.is_guaranteed_prize) && appearance.mechanic !== 'invite',
     startsAtMs: campaign.starts_at_ms,
     endsAtMs,
     startsAtLabel: campaign.starts_at_ms ? formatMskDateLongRu(campaign.starts_at_ms) : 'Открыта',
@@ -474,8 +492,14 @@ export function buildPublicCampaignDTO(
     updatedAtMs: campaign.updated_at_ms,
     countdownLabel: formatCampaignCountdownMsk(endsAtMs, nowMs),
     expiresDisplay: formatValidityDisplay(campaign),
-    showCountdown: Boolean(campaign.show_countdown && endsAtMs),
+    // The ticket already names the day of the event: the header does not repeat it.
+    showCountdown: Boolean(
+      campaign.show_countdown &&
+      endsAtMs &&
+      !(event && endsAtMs === mskDateEndInclusiveMs(event.date))
+    ),
     exhaustedSectorMode: campaign.exhausted_sector_mode,
+    event,
     themePreset: presetId,
     appearance: {
       mechanic: appearance.mechanic,
@@ -487,6 +511,8 @@ export function buildPublicCampaignDTO(
       allowRespin: appearance.allowRespin,
       compareLayouts: appearance.compareLayouts,
       pageLayout: appearance.pageLayout,
+      // The questions and their answers only: which gift an answer leads to is never published.
+      quiz: appearance.mechanic === 'quiz' ? appearance.quiz : undefined,
       headline: appearance.headline,
       ctaLabel: appearance.ctaLabel,
       showLogo: appearance.showLogo,
@@ -510,6 +536,7 @@ export function buildPublicCampaignDTO(
       yandexMetricaId: settings.yandex_metrica_id || '',
       vkPixelId: settings.vk_pixel_id || '',
     },
+    reviews: reviewLinks(safeJsonParse(settings.review_links_json, {})).length > 0,
     altchaEnabled,
   }
 }
@@ -542,6 +569,7 @@ export interface FrozenTermsSnapshot extends Pick<
   transferability: 'PHONE_BOUND' | 'TRANSFERABLE' | 'CODE_BOUND'
   phoneProvided?: boolean
   giftChannel?: 'phone' | 'telegram' | 'max'
+  event?: InviteEvent | null
   resultHeadline: string
   resultDescription: string
   resultImagePath: string | null
@@ -620,6 +648,8 @@ export function buildEntitlementViewDTO(
     redeemedAtMskLabel: entitlement.redeemed_at_ms
       ? formatMskDateLongRu(entitlement.redeemed_at_ms) + ' года'
       : null,
+    event: snap.event ?? null,
+    revision: snap.revision,
     resultHeadline: snap.resultHeadline || 'Подарочный сертификат',
     resultDescription: certificateNote(snap.resultDescription),
     resultImagePath: snap.resultImagePath ?? null,

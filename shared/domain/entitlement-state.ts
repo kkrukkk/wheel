@@ -28,6 +28,9 @@ export function canUnredeemEntitlement(storedStatus: EntitlementStoredStatus): b
   return storedStatus === 'REDEEMED'
 }
 
+/** What a used ticket to an event is called in the cabinet. */
+export const ARRIVAL_LABEL = { redeemedLabel: 'Приход отмечен' }
+
 export function formatEntitlementStatusRu(
   status: EntitlementEffectiveStatus | string,
   opts?: { redeemedLabel?: string; expiredLabel?: string }

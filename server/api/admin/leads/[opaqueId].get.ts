@@ -184,6 +184,7 @@ export default defineEventHandler(async (event) => {
       visitType: custom.visit_type || custom.visitType || '',
       prizeNominal: snap.shortLabel || 'Подарок',
       prizeTitle: snap.fullTitle || 'Подарочный сертификат',
+      event: snap.event ?? null,
       ...frozenConditions(snap),
       code: row.code,
       codeMode: row.code_mode,

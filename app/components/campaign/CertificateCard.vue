@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ArrowUpRight, Check, Copy, Phone } from '@lucide/vue'
+import { ArrowUpRight, CalendarPlus, Check, Copy, Phone } from '@lucide/vue'
 import GiftFace from './GiftFace.vue'
 import GiftRibbon from './GiftRibbon.vue'
 import CampaignDocumentLink from './CampaignDocumentLink.vue'
+import FriendInvite from './FriendInvite.vue'
+import { afterVisitPath } from '~~/shared/domain/after-visit'
 import { isSafeHttpUrl } from '~~/shared/domain/sqns'
+import { reminderDate } from '~~/shared/domain/calendar'
+import { formatMskDateYmd } from '~~/shared/domain/msk'
 import { copyTextSafely } from '~/utils/clipboard'
 import { clinicPhone } from '~~/shared/constants/clinic'
 import { typo } from '~~/shared/domain/typography'
@@ -24,19 +28,24 @@ const props = withDefaults(
     entitlement?: EntitlementViewDTO | null
     entitlementStatus?: EntitlementStatus
     cookiesBlocked?: boolean
-
+    /** Inside another site's page a new screen needs a tab of its own. */
+    embedded?: boolean
     /** A claim keeps the gift on screen. Recovery has no entrance. */
     arrival?: 'draw' | 'claim'
     /** The constructor preview renders the prize one level below its own h1. */
     headingTag?: 'h1' | 'h2'
+    /** An invitation keeps the campaign's headline over its ticket before and after the claim. */
+    pageTitle?: string
   }>(),
   {
     entitlement: null,
     sector: undefined,
     entitlementStatus: 'ISSUED',
     cookiesBlocked: false,
+    embedded: false,
     arrival: undefined,
     headingTag: 'h1',
+    pageTitle: undefined,
   }
 )
 
@@ -46,6 +55,7 @@ const emit = defineEmits<{
 }>()
 
 const actionError = ref('')
+const openedAt = Date.now()
 const rules = computed(() =>
   props.entitlement ? props.entitlement.rulesUrl : props.campaign.rulesUrl
 )
@@ -91,10 +101,26 @@ const effectiveStatus = computed<EntitlementStatus>(
   () => props.entitlement?.status ?? props.entitlementStatus
 )
 const isActiveVoucher = computed(() => effectiveStatus.value === 'ISSUED')
+const isUsed = computed(() => effectiveStatus.value === 'REDEEMED')
+/** At an event the desk marks the arrival: the evening is still ahead, there is nothing to review. */
+const hasReviews = computed(() => props.campaign.reviews && !event.value)
 const effectiveCodeMode = computed(() => props.entitlement?.codeMode ?? props.sector?.codeMode)
 const isStaticCode = computed(() => effectiveCodeMode.value === 'STATIC')
 
 const prize = computed(() => props.entitlement ?? props.sector)
+const event = computed(() => (props.entitlement ? props.entitlement.event : props.campaign.event))
+/** The preview has no edition to look up, so its link has no address. */
+const calendarUrl = computed(() =>
+  event.value && props.entitlement?.revision
+    ? `/api/public/campaigns/${props.campaign.slug}/event?revision=${props.entitlement.revision}`
+    : undefined
+)
+/** A closed ticket has a message of its own in place of the campaign's headline. */
+const title = computed(() => (isActiveVoucher.value ? props.pageTitle : undefined))
+const giftHeading = computed(() => {
+  if (!title.value) return props.headingTag
+  return props.headingTag === 'h1' ? 'h2' : 'h3'
+})
 
 const effectiveHeadline = computed(
   () =>
@@ -117,6 +143,16 @@ const effectiveExpiresDisplay = computed(
 )
 
 const expiryLabel = computed(() => {
+  // The day of the event is on the ticket already, unless the clinic has moved the last day.
+  if (event.value) {
+    const expiresAtMs = props.entitlement?.expiresAtMs
+    if (isUsed.value || !expiresAtMs || formatMskDateYmd(expiresAtMs) === event.value.date)
+      return undefined
+  }
+  if (isUsed.value) {
+    const day = props.entitlement?.redeemedAtMskLabel || 'ранее'
+    return 'Использован ' + day.replace(' ', '\u00a0')
+  }
   const label = effectiveExpiresDisplay.value
   return label.charAt(0).toUpperCase() + label.slice(1)
 })
@@ -127,21 +163,30 @@ const effectiveSqnsUrl = computed(
     props.campaign.sqnsBookingUrl
 )
 
+/** Offered to a guest with a real certificate while there is still a day left to be reminded on. */
+const reminderUrl = computed(() => {
+  const expiresAtMs = props.entitlement?.expiresAtMs
+  return isActiveVoucher.value && !event.value && expiresAtMs && reminderDate(expiresAtMs, openedAt)
+    ? `/api/public/campaigns/${props.campaign.slug}/reminder?until=${formatMskDateYmd(expiresAtMs)}`
+    : ''
+})
+
 const statusBanner = computed(() => {
   switch (effectiveStatus.value) {
     case 'REDEEMED':
-      return {
-        title: 'Сертификат уже использован',
-        detail: 'Погашен ' + (props.entitlement?.redeemedAtMskLabel || 'ранее') + '.',
-      }
+      return event.value
+        ? { title: 'Рады вас видеть', detail: 'Ваш приход отмечен.' }
+        : { title: 'Спасибо за визит', detail: 'Будем рады видеть вас снова.' }
     case 'EXPIRED':
-      return {
-        title: 'Срок действия истёк',
-        detail: 'Этим сертификатом больше нельзя воспользоваться.',
-      }
+      return event.value
+        ? { title: 'Мероприятие прошло', detail: 'О новых встречах расскажут в клинике.' }
+        : {
+            title: 'Срок действия истёк',
+            detail: 'Этим сертификатом больше нельзя воспользоваться.',
+          }
     case 'VOIDED':
       return {
-        title: 'Сертификат аннулирован',
+        title: event.value ? 'Приглашение отменено' : 'Сертификат аннулирован',
         detail: 'По вопросам обратитесь в клинику.',
       }
     default:
@@ -149,6 +194,8 @@ const statusBanner = computed(() => {
   }
 })
 const codeLabel = computed(() => {
+  if (event.value) return copied.value ? 'Код скопирован' : 'Код приглашения'
+  if (isUsed.value) return 'Промокод использован'
   if (!isActiveVoucher.value) return 'Недействующий промокод'
   if (copied.value) return 'Промокод скопирован'
   return isStaticCode.value ? 'Промокод акции' : 'Персональный промокод'
@@ -169,9 +216,18 @@ async function handleCopy() {
 <template>
   <div class="ticket-layout">
     <div v-if="statusBanner" role="status" class="certificate-status">
-      <p class="text-section font-semibold">{{ typo(statusBanner.title) }}</p>
+      <p class="reme-display">{{ typo(statusBanner.title) }}</p>
       <p>{{ typo(statusBanner.detail) }}</p>
     </div>
+    <component
+      :is="headingTag"
+      v-if="title"
+      tabindex="-1"
+      class="reme-display campaign-headline ticket-title"
+      :class="{ 'campaign-headline--long': title.length > 48 }"
+    >
+      {{ typo(title) }}
+    </component>
 
     <article
       v-if="prize"
@@ -179,16 +235,18 @@ async function handleCopy() {
       :data-arrival="arrival"
       :class="{
         'ticket-tied': isActiveVoucher,
-        'certificate-inactive': !isActiveVoucher,
+        'certificate-closed': !isActiveVoucher && !(isUsed && event),
+        'certificate-inactive': !isActiveVoucher && !isUsed,
       }"
     >
       <GiftFace
         certificate
-        :heading-tag="headingTag"
+        :heading-tag="giftHeading"
         :prize="prize"
         :title="effectiveHeadline"
         :image="effectiveResultImage"
         :expires="expiryLabel"
+        :event="event"
       />
       <GiftRibbon v-if="isActiveVoucher" />
       <div class="ticket-actions campaign-deep">
@@ -219,8 +277,20 @@ async function handleCopy() {
         </div>
         <div class="certificate-actions no-print">
           <a
+            v-if="event && isActiveVoucher"
+            data-booking
+            :href="calendarUrl"
+            target="_blank"
+            rel="noopener"
+            class="campaign-cta"
+          >
+            <CalendarPlus class="size-5 shrink-0" aria-hidden="true" />
+            В календарь
+          </a>
+          <a
+            v-else
             :data-booking="isActiveVoucher ? '' : undefined"
-            :href="isActiveVoucher ? effectiveSqnsUrl : contacts.sqnsBookingUrl"
+            :href="isActiveVoucher ? effectiveSqnsUrl : campaign.sqnsBookingUrl"
             target="_blank"
             rel="noopener noreferrer"
             class="campaign-cta"
@@ -231,7 +301,9 @@ async function handleCopy() {
                 ? typo(
                     (entitlement ? entitlement.bookingLabel : sector?.bookingLabel) || 'Записаться'
                   )
-                : 'Записаться в клинику'
+                : isUsed && !event
+                  ? 'Записаться снова'
+                  : 'Записаться в клинику'
             }}
             <ArrowUpRight class="size-4 shrink-0" aria-hidden="true" />
           </a>
@@ -244,6 +316,30 @@ async function handleCopy() {
           >
             <Phone class="size-5" aria-hidden="true" />
           </a>
+        </div>
+        <!-- A calendar opens in its own tab: the certificate stays where it is. -->
+        <a
+          v-if="reminderUrl"
+          :href="reminderUrl"
+          target="_blank"
+          rel="noopener"
+          class="certificate-more no-print campaign-text-link text-label"
+        >
+          Напомнить о сроке
+        </a>
+        <div
+          v-else-if="isUsed ? hasReviews || campaign.open : event && campaign.open"
+          class="certificate-more no-print flex flex-wrap justify-center gap-x-6"
+        >
+          <NuxtLink
+            v-if="isUsed && hasReviews"
+            :to="afterVisitPath(campaign.slug)"
+            :target="embedded ? '_blank' : undefined"
+            class="campaign-text-link"
+          >
+            Оставить отзыв
+          </NuxtLink>
+          <FriendInvite v-if="campaign.open" :slug="campaign.slug" :title="campaign.headline" />
         </div>
         <p v-if="isActiveVoucher" class="hidden text-label print:block">
           Re’Me Clinic · {{ phone.display }}
@@ -326,6 +422,11 @@ async function handleCopy() {
     display: none;
   }
 }
+/* Quiet links under the buttons: their 44px targets take the stub's own padding, not extra height. */
+.certificate-more {
+  width: 100%;
+  margin-block: 0.375rem -0.625rem;
+}
 .certificate-call {
   border-color: color-mix(in srgb, currentColor 60%, transparent);
 }
@@ -379,7 +480,7 @@ async function handleCopy() {
     background: color-mix(in srgb, var(--cmp-paper-ink) 8%, transparent);
   }
 }
-.certificate-inactive .certificate-value,
+.certificate-closed .certificate-value,
 .certificate-inactive :deep(.gift-amount) {
   text-decoration: line-through;
   text-decoration-thickness: 0.04em;

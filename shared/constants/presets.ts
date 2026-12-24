@@ -120,6 +120,8 @@ export type CampaignSectorView = WheelSectorDisplay & {
   resultImagePath?: string | null
   bookingLabel?: string
   sqnsUrlOverride?: string
+  /** Only in the editor's preview: a published page never learns which answer leads where. */
+  quizAnswers?: string[]
 }
 
 export interface CampaignFormFieldView {
@@ -132,6 +134,12 @@ export interface CampaignFormFieldView {
   required: boolean
   locked?: boolean
 }
+
+/** Everything a page needs to look like the campaign it belongs to. */
+export type CampaignLook = Pick<
+  CampaignViewModel,
+  'presetId' | 'headerStyle' | 'backgroundImagePath' | 'logoImagePath' | 'showLogo'
+>
 
 export interface CampaignViewModel {
   mechanic: import('../domain/mechanic').Mechanic
@@ -163,6 +171,8 @@ export interface CampaignViewModel {
   nonStackable?: boolean
   patientEligibility?: 'ALL' | 'NEW_ONLY' | 'EXISTING_ONLY'
   stackableWithLoyalty?: boolean
+  event?: import('../schemas/campaign').InviteEvent | null
+  quiz?: import('../schemas/campaign').QuizQuestion[]
   pageLayout: 'form_first' | 'spin_first'
   headline: string
   ctaLabel: string
@@ -174,6 +184,11 @@ export interface CampaignViewModel {
   logoImagePath?: string | null
   pdnConsentUrl?: string
   previewDocuments?: { pdn: string; rules: string }
+
+  /** Gifts are being given now: only then is a friend invited. */
+  open?: boolean
+  /** The clinic has review pages to show after the visit. */
+  reviews?: boolean
 
   customEndedHeadline?: string
   customEndedDescription?: string

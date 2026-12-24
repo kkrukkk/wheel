@@ -107,7 +107,7 @@ test('a marketer adapts a template and the published phone, button and wheel mat
   await expect(certificate).toContainText('Бонус')
   const states = page.getByRole('group', { name: 'Состояние сертификата' })
   for (const [label, title] of [
-    ['Погашен', 'Сертификат уже использован'],
+    ['Погашен', 'Спасибо за визит'],
     ['Истёк', 'Срок действия истёк'],
     ['Аннулирован', 'Сертификат аннулирован'],
   ] as const) {
@@ -115,11 +115,18 @@ test('a marketer adapts a template and the published phone, button and wheel mat
     await states.getByRole('button', { name: label }).click()
     if (narrow) await tab('Превью').click()
     await expect(preview.getByRole('status').filter({ hasText: title })).toBeVisible()
-    await expect(certificate.getByRole('button')).toHaveCount(0)
-    await expect(certificate.getByText('Недействующий промокод')).toHaveCount(
-      label === 'Аннулирован' ? 0 : 1
+    // A closed certificate has no code to copy. A used one, like the public one, invites a friend.
+    await expect(certificate.getByRole('button')).toHaveText(
+      label === 'Погашен' ? ['Позвать подругу'] : []
     )
-    await expect(certificate.getByRole('link', { name: 'Записаться в клинику' })).toBeVisible()
+    await expect(
+      certificate.getByText(label === 'Погашен' ? 'Промокод использован' : 'Недействующий промокод')
+    ).toHaveCount(label === 'Аннулирован' ? 0 : 1)
+    await expect(
+      certificate.getByRole('link', {
+        name: label === 'Погашен' ? 'Записаться снова' : 'Записаться в клинику',
+      })
+    ).toBeVisible()
     if (label === 'Аннулирован') await expect(certificate).not.toContainText('TEST-')
   }
   if (narrow) await tab('Настройки').click()
@@ -146,7 +153,7 @@ test('a marketer adapts a template and the published phone, button and wheel mat
     const { campaign } = await published.json()
     expect(campaign.live).toMatchObject({ name: title, endsAtDate: end })
     expect(campaign.live.sectors[0]).toMatchObject({ stockCap: 9, issuedCount: 0, featured: true })
-    const placement = page.getByRole('dialog', { name: 'Размещение акции' })
+    const placement = page.getByRole('dialog', { name: 'Акция опубликована' })
     await expect(placement).toContainText('/c/' + campaign.live.slug)
     await placement.getByRole('tab', { name: /QR/ }).click()
     await expect(placement.getByRole('img', { name: 'QR-код' })).toBeVisible()

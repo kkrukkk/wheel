@@ -56,9 +56,40 @@ const actions = {
     success: 'Погашение отменено',
   },
 }
+/** A guest of an event arrives, the same words as at the desk. */
+const arrival = {
+  redeem: {
+    title: 'Отметить приход',
+    submit: 'Подтвердить приход',
+    description: 'Гость пришёл на мероприятие по этому приглашению.',
+    success: 'Приход отмечен',
+  },
+  unredeem: {
+    title: 'Снять отметку о приходе',
+    submit: 'Снять отметку',
+    label: 'Причина',
+    description:
+      'Приглашение снова станет действующим, если его срок ещё не истёк. Действие сохранится в журнале.',
+    success: 'Отметка снята',
+  },
+  extend: {
+    description:
+      'Приглашение будет действовать до 23:59 МСК выбранной даты. Дата мероприятия на билете останется прежней, сообщите гостю новую.',
+  },
+  void: {
+    title: 'Аннулировать приглашение',
+    description:
+      'Место не вернётся в тираж, а гость не сможет записаться повторно. Приглашение перестанет открываться.',
+    success: 'Приглашение аннулировано',
+  },
+}
 type Action = keyof typeof actions
 const action = ref<Action>('redeem')
-const dialog = computed(() => actions[action.value])
+const words = (name: Action) => ({
+  ...actions[name],
+  ...(props.lead.event ? arrival[name] : undefined),
+})
+const dialog = computed(() => words(action.value))
 const opened = ref(false)
 const busy = ref(false)
 const selection = ref('')
@@ -147,7 +178,7 @@ async function submit() {
 <template>
   <div class="flex flex-wrap items-center gap-2">
     <UiButton v-if="lead.status === 'ISSUED'" variant="primary" @click="open('redeem')">
-      <span>Погасить</span>
+      <span>{{ lead.event ? 'Отметить приход' : 'Погасить' }}</span>
     </UiButton>
     <UiButton
       v-if="lead.status === 'ISSUED' || lead.status === 'EXPIRED'"
@@ -165,7 +196,7 @@ async function submit() {
     </UiButton>
     <UiButton v-if="lead.status === 'REDEEMED'" variant="secondary" @click="open('unredeem')">
       <RotateCcw aria-hidden="true" class="size-4" />
-      <span>Отменить погашение</span>
+      <span>{{ words('unredeem').title }}</span>
     </UiButton>
   </div>
   <UiDialog

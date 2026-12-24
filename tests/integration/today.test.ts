@@ -16,7 +16,7 @@ it('queues calls by urgency and compares the day with yesterday', () => {
         VALUES (@id,@id,'desk',@phone,'','{}',@stage,@note,'{}','{}',0,@issued,@erased)`)
     const gift = h.sqlite
       .prepare(`INSERT INTO entitlements(id,lead_id,campaign_id,sector_id,idempotency_key_hash,idempotency_expires_at_ms,opaque_lookup_token,code,code_mode,status,redeemed_at_ms,expires_at_ms,terms_snapshot_json,created_at_ms)
-        VALUES ('e-'||@id,@id,'desk','desk-fall',@id,@issued,'t-'||@id,'PROMO','STATIC',@status,@redeemed,@expires,json_object('shortLabel','Массаж'),@issued)`)
+        VALUES ('e-'||@id,@id,'desk','desk-fall',@id,@issued,'t-'||@id,'PROMO','STATIC',@status,@redeemed,@expires,json_object('shortLabel','Массаж','event',json(@event)),@issued)`)
     let n = 0
     const guest = (
       id: string,
@@ -29,6 +29,7 @@ it('queues calls by urgency and compares the day with yesterday', () => {
         redeemed?: number
         phone?: null
         erased?: number
+        event?: object
       } = {}
     ) => {
       const issued = now - hoursAgo * HOUR
@@ -36,7 +37,8 @@ it('queues calls by urgency and compares the day with yesterday', () => {
       const { stage = 'NEW', note = null, erased = null } = rest
       lead.run({ id, phone, stage, note, issued, erased })
       const { status = 'ISSUED', redeemed = null } = rest
-      gift.run({ id, issued, status, redeemed, expires: now + daysLeft * DAY_MS })
+      const event = JSON.stringify(rest.event ?? null)
+      gift.run({ id, issued, status, redeemed, event, expires: now + daysLeft * DAY_MS })
     }
     guest('waiting', 80, 10)
     guest('missed', 1, 10, { note: '23.12.2026, 11:30 МСК · Не дозвонились' })
@@ -54,6 +56,7 @@ it('queues calls by urgency and compares the day with yesterday', () => {
     guest('cancelled', 30, 10, { status: 'VOIDED' })
     guest('no-phone', 1, 10, { phone: null })
     guest('erased', 1, 10, { erased: now })
+    guest('evening', 1, 2, { event: { date: '2026-12-25', time: '19:00', place: 'Клиника' } })
     h.sqlite
       .prepare(
         "INSERT INTO journeys(id,campaign_id,mode,started_ms) VALUES ('a','desk','form_first',?),('b','desk','form_first',?),('c','desk','form_first',?)"
@@ -72,9 +75,9 @@ it('queues calls by urgency and compares the day with yesterday', () => {
     expect(report.callsTotal).toBe(6)
     expect(report.calls[0]).toMatchObject({ gift: 'Массаж', phone: '+79000001003' })
     expect(report.entries).toEqual({ today: 1, yesterday: 1 })
-    expect(report.issued).toEqual({ today: 6, yesterday: 2 })
+    expect(report.issued).toEqual({ today: 7, yesterday: 2 })
     expect(report.redeemed).toEqual({ today: 1, yesterday: 0 })
-    expect(report.campaigns).toMatchObject([{ id: 'desk', issuedToday: 6 }])
+    expect(report.campaigns).toMatchObject([{ id: 'desk', issuedToday: 7 }])
   } finally {
     h.sqlite.close()
   }

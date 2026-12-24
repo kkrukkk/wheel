@@ -117,7 +117,7 @@ const askPhone = {
   askPhone: true,
 }
 const unlinked = {
-  text: 'Чтобы получить подарок, откройте этот чат кнопкой на странице акции после розыгрыша.',
+  text: 'Чтобы получить подарок, откройте этот чат кнопкой на странице акции.',
 }
 export function claimFromBot(db: SqliteClient, bot: GiftBot, event: GiftEvent): GiftMessage | null {
   const env = getAppEnv()

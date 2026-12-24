@@ -1,4 +1,5 @@
 import { isIP } from 'node:net'
+import { reviewLinks } from '../../../../shared/domain/after-visit'
 import { isSqnsUrl } from '../../../../shared/domain/sqns'
 import { updateClinicSettingsSchema } from '../../../../shared/schemas/admin'
 import { getSqlite } from '../../../db/client'
@@ -81,6 +82,10 @@ export default defineEventHandler(async (event) => {
       const nextRetention =
         body.dataRetentionDays !== undefined ? body.dataRetentionDays : current.data_retention_days
 
+      const nextReviewLinks = body.reviewLinks
+        ? JSON.stringify(body.reviewLinks)
+        : current.review_links_json
+
       if (
         nextEnabled &&
         !safeJsonParse<string[]>(nextChatIds, []).length &&
@@ -107,6 +112,7 @@ export default defineEventHandler(async (event) => {
            default_sqns_booking_url = ?,
            clinic_ip_allowlist = ?,
            data_retention_days = ?,
+           review_links_json = ?,
            updated_at_ms = ?
        WHERE id = 1`
         )
@@ -118,6 +124,7 @@ export default defineEventHandler(async (event) => {
           nextSqns,
           nextIpAllowlist,
           nextRetention,
+          nextReviewLinks,
           nowMs
         )
 
@@ -147,6 +154,7 @@ export default defineEventHandler(async (event) => {
           chatCount: safeJsonParse<string[]>(nextChatIds, []).length,
           cancelledDeliveries: cancelled,
           dataRetentionDays: nextRetention,
+          reviewLinks: reviewLinks(safeJsonParse(nextReviewLinks, {})).length,
         },
         createdAtMs: nowMs,
       })

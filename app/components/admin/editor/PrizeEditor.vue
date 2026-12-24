@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { inviteEvent } from '~~/shared/domain/invite'
+import { suits } from '~~/shared/domain/quiz'
 import { AlertTriangle, ChevronLeft, ChevronRight, Plus, Trash2, Upload } from '@lucide/vue'
 import { paintSectors, selectedPalette } from '~/utils/wheelPalette'
 import UiDisclosureToggle from '~/components/ui/UiDisclosureToggle.vue'
@@ -28,6 +30,14 @@ import {
 import { sectorMediaFields, type MediaControls } from '~/utils/editorMedia'
 const draft = defineModel<CampaignEditorPayload>({ required: true })
 const wheel = computed(() => draft.value.appearance.mechanic === 'wheel')
+const invite = computed(() => draft.value.appearance.mechanic === 'invite')
+const quiz = computed(() => draft.value.appearance.mechanic === 'quiz')
+/** The answers that lead to a gift, in the order of the questions. */
+const answersFor = (gift: SectorEditorInput) =>
+  draft.value.appearance.quiz.flatMap((question) =>
+    question.answers.filter((answer) => suits(gift, answer.id)).map((answer) => answer.label)
+  )
+const event = computed(() => inviteEvent(draft.value.appearance))
 const sectorAdvancedOpen = defineModel<boolean>('expanded', { required: true })
 const editingSectorId = defineModel<string | null>('selected', { required: true })
 const simulateDepleted = defineModel<boolean>('depleted', { required: true })
@@ -61,6 +71,26 @@ const probMap = computed(() => {
   visibleSectors.value.forEach((s) => m.set(s.id, s.probabilityPct))
   return m
 })
+
+/** An invitation has one gift: its settings open at once, there is no list to choose from. */
+const single = computed(() => invite.value && activeSectors.value.length === 1)
+watch(
+  [single, editingSectorId],
+  () => {
+    if (single.value && !editingSectorId.value)
+      editingSectorId.value = sectorKey(activeSectors.value[0]!)
+  },
+  { immediate: true }
+)
+function keepOnly(kept: SectorEditorInput) {
+  draft.value.sectors = draft.value.sectors.filter((sector) => {
+    if (sector === kept || sector.status === 'ARCHIVED') return true
+    sector.status = 'ARCHIVED'
+    // What nobody has received leaves no trace; the rest stays in the ledger.
+    return !!sector.issuedCount
+  })
+  editingSectorId.value = sectorKey(kept)
+}
 
 const unlimitedCount = computed(() => activeSectors.value.filter((s) => s.stockCap === null).length)
 
@@ -116,7 +146,12 @@ const editingContrast = computed(() => {
 
 function isLastUnlimited(sectorId: string) {
   const target = activeSectors.value.find((s) => sectorKey(s) === sectorId)
-  return draft.value.isGuaranteedPrize && unlimitedCount.value <= 1 && target?.stockCap === null
+  return (
+    !invite.value &&
+    draft.value.isGuaranteedPrize &&
+    unlimitedCount.value <= 1 &&
+    target?.stockCap === null
+  )
 }
 
 function stepSector(delta: number) {
@@ -183,8 +218,10 @@ function addSector() {
 
 function removeOrArchiveSector(sec: SectorEditorInput) {
   const secKey = sectorKey(sec)
-  if (activeSectors.value.length <= 2) {
-    toast.warning('Для акции нужно хотя бы 2 подарка')
+  if (activeSectors.value.length <= (invite.value ? 1 : 2)) {
+    toast.warning(
+      invite.value ? 'В приглашении нужен подарок' : 'Для акции нужно хотя бы 2 подарка'
+    )
     return
   }
   if (isLastUnlimited(secKey)) {
@@ -270,7 +307,8 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
 <template>
   <div>
     <div v-if="editingSector" class="space-y-4">
-      <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
+      <h2 v-if="single" class="text-body font-semibold">Подарок</h2>
+      <div v-else class="flex items-center justify-between gap-2 border-b border-border pb-3">
         <button
           type="button"
           class="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-label font-medium text-ink-secondary transition-colors duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dense:min-h-9 hover:text-ink"
@@ -367,7 +405,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
               ? 'Сумма скидки (₽)'
               : editingSector.prizeType === 'PERCENT_DISCOUNT'
                 ? 'Размер скидки (%)'
-                : 'Краткое название подарка'
+                : 'Что получает гость'
           "
         />
       </div>
@@ -464,9 +502,22 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         :model-value="!!editingSector.featured"
         @update:model-value="featurePrize"
       />
+      <div v-if="quiz">
+        <p class="text-label font-medium text-ink-secondary">Подходит к ответам</p>
+        <p class="mt-1 text-data text-pretty">
+          {{ answersFor(editingSector).join(' · ') || 'Пока ни к одному' }}
+        </p>
+        <p class="mt-1 text-label text-ink-secondary">
+          Отметить другие можно во вкладке «Предложение», под ответами.
+        </p>
+      </div>
       <!-- Keep room for the two stock modes and a seven-digit cap. -->
-      <div class="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(18rem,1fr)]">
+      <div
+        class="grid grid-cols-1 gap-3"
+        :class="{ '@lg:grid-cols-[minmax(0,1fr)_minmax(18rem,1fr)]': !invite && !quiz }"
+      >
         <UiInput
+          v-if="!invite && !quiz"
           :model-value="editingSector.weight"
           data-field="sectors.weight"
           :error="fieldError('sectors.weight', editingSectorIndex)"
@@ -492,7 +543,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
             id="sector-stock-mode"
             class="mb-1.5 flex items-baseline justify-between gap-2 text-label font-medium text-ink-secondary"
           >
-            Количество
+            {{ event ? 'Количество мест' : 'Количество' }}
             <span class="text-caption font-normal text-ink-muted tabular-nums">
               выдано {{ editingSector.issuedCount ?? 0 }}
             </span>
@@ -583,7 +634,7 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
         </div>
       </div>
 
-      <div class="space-y-3 border-t border-border pt-3.5">
+      <div v-if="!event" class="space-y-3 border-t border-border pt-3.5">
         <h3 class="text-body font-semibold">Запись по сертификату</h3>
         <UiInput
           v-model="editingSector.sqnsUrlOverride"
@@ -791,115 +842,160 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
     <!-- MASTER SECTOR LIST -->
     <div v-else class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-body font-semibold">Подарки акции</h3>
-        <UiButton variant="secondary" @click="addSector">
+        <h3 class="text-body font-semibold">
+          {{ invite ? 'Какой подарок получит гость' : 'Подарки акции' }}
+        </h3>
+        <UiButton v-if="!invite || !activeSectors.length" variant="secondary" @click="addSector">
           <Plus class="size-4" aria-hidden="true" />
           <span>Добавить подарок</span>
         </UiButton>
       </div>
 
-      <p
-        v-if="draft.isGuaranteedPrize && unlimitedCount < 1"
-        role="alert"
-        class="text-label text-status-danger"
-      >
-        Укажите хотя бы один подарок без лимита
-      </p>
-      <p class="text-label text-pretty text-ink-secondary">
-        Чем больше вес, тем выше шанс. Когда лимит исчерпан, шанс равен нулю.
-      </p>
-      <div class="ui-list">
-        <div aria-hidden="true" class="gift-row ui-list-heading py-2.5">
-          <span>Подарок</span><span>Вес</span><span>Шанс</span><span>Остаток</span>
-        </div>
-        <!-- The whole row opens the prize; only the weight field sits above that target. -->
-        <div class="divide-y divide-border">
-          <div
+      <template v-if="invite">
+        <p v-if="activeSectors.length" class="text-label text-pretty text-ink-secondary">
+          В приглашении один подарок. Остальные уйдут из акции, а выданные по ним сертификаты
+          останутся в силе.
+        </p>
+        <ul class="ui-list divide-y divide-border">
+          <li
             v-for="sec in activeSectors"
             :key="sectorKey(sec)"
-            class="gift-row relative py-3 hover:bg-canvas"
+            class="flex items-center justify-between gap-3 px-3 py-2.5"
           >
-            <button
-              type="button"
-              :data-sector-row="sectorKey(sec)"
-              class="flex min-h-11 min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus dense:min-h-9"
-              @click="editingSectorId = sectorKey(sec)"
+            <span class="min-w-0 wrap-anywhere">
+              <strong class="font-semibold text-ink">{{ sec.shortLabel }}</strong>
+              <span v-if="sec.shortSublabel" class="block text-label text-ink-secondary">
+                {{ sec.shortSublabel }}
+              </span>
+            </span>
+            <UiButton
+              variant="secondary"
+              :aria-label="`Оставить подарок ${sec.shortLabel}`"
+              @click="keepOnly(sec)"
             >
-              <span v-if="sec.featured" class="sr-only">Выделенный подарок. </span>
-              <span class="min-w-0 wrap-anywhere">
-                <span class="sr-only">Настроить подарок </span>
-                <strong class="font-semibold text-ink">{{ sec.shortLabel }}</strong>
-                <span v-if="sec.shortSublabel" class="mt-0.5 block text-label text-ink-secondary">
-                  {{ sec.shortSublabel }}
+              Оставить
+            </UiButton>
+          </li>
+        </ul>
+      </template>
+      <template v-else>
+        <p
+          v-if="draft.isGuaranteedPrize && unlimitedCount < 1"
+          role="alert"
+          class="text-label text-status-danger"
+        >
+          Укажите хотя бы один подарок без лимита
+        </p>
+        <p class="text-label text-pretty text-ink-secondary">
+          {{
+            quiz
+              ? 'При равном счёте гость получит тот подарок, что выше в списке. Закончился один, подберём следующий.'
+              : 'Чем больше вес, тем выше шанс. Когда лимит исчерпан, шанс равен нулю.'
+          }}
+        </p>
+        <div class="ui-list" :class="{ 'gift-list-quiz': quiz }">
+          <div aria-hidden="true" class="gift-row ui-list-heading py-2.5">
+            <span>Подарок</span>
+            <span v-if="quiz">Ответы</span>
+            <template v-else><span>Вес</span><span>Шанс</span></template>
+            <span>Остаток</span>
+          </div>
+          <!-- The whole row opens the prize; only the weight field sits above that target. -->
+          <div class="divide-y divide-border">
+            <div
+              v-for="sec in activeSectors"
+              :key="sectorKey(sec)"
+              class="gift-row relative py-3 hover:bg-canvas"
+            >
+              <button
+                type="button"
+                :data-sector-row="sectorKey(sec)"
+                class="flex min-h-11 min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus dense:min-h-9"
+                @click="editingSectorId = sectorKey(sec)"
+              >
+                <span v-if="sec.featured" class="sr-only">Выделенный подарок. </span>
+                <span class="min-w-0 wrap-anywhere">
+                  <span class="sr-only">Настроить подарок </span>
+                  <strong class="font-semibold text-ink">{{ sec.shortLabel }}</strong>
+                  <span v-if="sec.shortSublabel" class="mt-0.5 block text-label text-ink-secondary">
+                    {{ sec.shortSublabel }}
+                  </span>
+                </span>
+              </button>
+
+              <span
+                v-if="quiz"
+                class="tabular-nums"
+                :class="{ 'text-status-warning': !answersFor(sec).length }"
+              >
+                <span class="sr-only">Подходит к ответам: </span>{{ answersFor(sec).length }}
+              </span>
+              <label v-else class="relative z-10 flex min-w-0 flex-col gap-1">
+                <input
+                  :value="sec.weight"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="9999"
+                  :aria-label="`Вес подарка ${sec.shortLabel}`"
+                  class="ui-field h-target w-full px-1 text-center tabular-nums dense:h-9"
+                  @input="
+                    updateIntField(
+                      ($event.target as HTMLInputElement).value,
+                      1,
+                      9999,
+                      (n) => (sec.weight = n)
+                    )
+                  "
+                  @blur="($event.target as HTMLInputElement).value = String(sec.weight)"
+                />
+              </label>
+
+              <span v-if="!quiz" class="tabular-nums">
+                <span class="sr-only">Шанс </span
+                >{{ formatPrizeChance(probMap.get(sectorKey(sec)) ?? 0) }}
+              </span>
+              <span class="min-w-0 tabular-nums">
+                <span class="sr-only">Остаток </span>
+                <span
+                  class="flex flex-wrap items-center gap-x-1 whitespace-nowrap"
+                  :class="
+                    sec.stockCap === null
+                      ? 'text-ink-secondary'
+                      : sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
+                        ? 'font-semibold text-status-warning'
+                        : 'text-ink'
+                  "
+                >
+                  <AlertTriangle
+                    v-if="
+                      sec.stockCap !== null &&
+                      sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
+                    "
+                    aria-hidden="true"
+                    class="size-3.5 shrink-0"
+                  />
+                  {{
+                    sec.stockCap === null
+                      ? 'Без лимита'
+                      : `${Math.max(0, sec.stockCap - (sec.issuedCount ?? 0))}/${sec.stockCap}`
+                  }}
+                  <span
+                    v-if="
+                      sec.stockCap !== null &&
+                      sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
+                    "
+                    class="sr-only"
+                    >, осталось мало</span
+                  >
                 </span>
               </span>
-            </button>
 
-            <label class="relative z-10 flex min-w-0 flex-col gap-1">
-              <input
-                :value="sec.weight"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                max="9999"
-                :aria-label="`Вес подарка ${sec.shortLabel}`"
-                class="ui-field h-target w-full px-1 text-center tabular-nums dense:h-9"
-                @input="
-                  updateIntField(
-                    ($event.target as HTMLInputElement).value,
-                    1,
-                    9999,
-                    (n) => (sec.weight = n)
-                  )
-                "
-                @blur="($event.target as HTMLInputElement).value = String(sec.weight)"
-              />
-            </label>
-
-            <span class="tabular-nums">
-              <span class="sr-only">Шанс </span
-              >{{ formatPrizeChance(probMap.get(sectorKey(sec)) ?? 0) }}
-            </span>
-            <span class="min-w-0 tabular-nums">
-              <span class="sr-only">Остаток </span>
-              <span
-                class="flex flex-wrap items-center gap-x-1 whitespace-nowrap"
-                :class="
-                  sec.stockCap === null
-                    ? 'text-ink-secondary'
-                    : sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
-                      ? 'font-semibold text-status-warning'
-                      : 'text-ink'
-                "
-              >
-                <AlertTriangle
-                  v-if="
-                    sec.stockCap !== null &&
-                    sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
-                  "
-                  aria-hidden="true"
-                  class="size-3.5 shrink-0"
-                />
-                {{
-                  sec.stockCap === null
-                    ? 'Без лимита'
-                    : `${Math.max(0, sec.stockCap - (sec.issuedCount ?? 0))}/${sec.stockCap}`
-                }}
-                <span
-                  v-if="
-                    sec.stockCap !== null &&
-                    sec.stockCap - (sec.issuedCount ?? 0) <= sec.lowStockThreshold
-                  "
-                  class="sr-only"
-                  >, осталось мало</span
-                >
-              </span>
-            </span>
-
-            <ChevronRight aria-hidden="true" class="size-4 text-ink-secondary" />
+              <ChevronRight aria-hidden="true" class="size-4 text-ink-secondary" />
+            </div>
           </div>
         </div>
-      </div>
+      </template>
 
       <!-- Only the wheel draws a taken prize; an envelope or a card has nothing to show. -->
       <div v-if="wheel">
@@ -911,8 +1007,9 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
 
 <style scoped>
 .gift-row {
+  --numbers: 3.25rem 3.25rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3.25rem 3.25rem 4.5rem 1rem;
+  grid-template-columns: minmax(0, 1fr) var(--numbers) 4.5rem 1rem;
   gap: 0.375rem;
   align-items: center;
   padding-inline: 0.625rem;
@@ -920,7 +1017,8 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
 
 @container (min-width: 28rem) {
   .gift-row {
-    grid-template-columns: minmax(0, 1fr) 4.5rem 4rem 6.5rem 1rem;
+    --numbers: 4.5rem 4rem;
+    grid-template-columns: minmax(0, 1fr) var(--numbers) 6.5rem 1rem;
     gap: 0.75rem;
     padding-inline: 1rem;
   }
@@ -928,10 +1026,16 @@ const prizeTypeOptions: Array<{ k: PrizeType; l: string }> = [
 
 @container (width < 22rem) {
   .gift-row {
-    grid-template-columns: minmax(0, 1fr) 3rem 2.875rem 3.75rem 1rem;
+    --numbers: 3rem 2.875rem;
+    grid-template-columns: minmax(0, 1fr) var(--numbers) 3.75rem 1rem;
     gap: 0.25rem;
     padding-inline: 0.375rem;
     font-size: var(--text-label);
   }
+}
+
+/* «Подбор» has no weight and no chance: one number, how many answers lead to the gift. */
+.gift-list-quiz .gift-row {
+  --numbers: 4.5rem;
 }
 </style>

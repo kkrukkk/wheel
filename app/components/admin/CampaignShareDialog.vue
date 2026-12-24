@@ -15,15 +15,19 @@ import {
   buildTildaUtmPassthroughSnippet,
 } from '~~/shared/domain/tilda'
 
-const props = defineProps<{
-  open: boolean
-  campaignId: string
-  campaignName: string
-  slug: string
-  publicOrigin: string
-  isPublished: boolean
-  updatedAtMs?: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    title?: string
+    campaignId: string
+    campaignName: string
+    slug: string
+    publicOrigin: string
+    isPublished: boolean
+    updatedAtMs?: number
+  }>(),
+  { title: 'Размещение акции', updatedAtMs: undefined }
+)
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -149,7 +153,7 @@ const showTildaMockup = import.meta.dev
 <template>
   <UiDialog
     :open="open"
-    title="Размещение акции"
+    :title="title"
     :description="campaignName"
     size="lg"
     @update:open="emit('update:open', $event)"

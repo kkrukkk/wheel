@@ -18,6 +18,7 @@ import { heldRecoveryCredential, recoveryCredential } from './recovery'
 import type { SqliteClient } from '../db/client'
 import { chatConsentText, PDN_CONSENT } from '../../shared/constants/domain'
 import { computeEntitlementExpiryMs, formatMskDateTimeRu } from '../../shared/domain/msk'
+import { inviteEvent } from '../../shared/domain/invite'
 import { buildSqnsBookingUrl } from '../../shared/domain/sqns'
 import { checkContactFields, type ContactFields } from '../../shared/domain/contact-form'
 import type { EntitlementViewDTO, PrizeSelection } from '../../shared/schemas/public'
@@ -385,7 +386,7 @@ export function executeAtomicSpin(
         ok: false,
         statusCode: 409,
         code: 'ALREADY_PARTICIPATED',
-        message: 'Этот аккаунт уже участвовал в акции или действует перерыв между розыгрышами.',
+        message: 'Этот аккаунт уже участвовал в акции или действует перерыв между подарками.',
       }
     if (input.canonicalPhone && phoneBlocked(sqlite, campaign, input.canonicalPhone, nowMs)) {
       // A competing tab claimed this phone. Its bound hold can no longer be used.
@@ -410,25 +411,26 @@ export function executeAtomicSpin(
     const eligibleSectors = drawPool(sqlite, campaign, nowMs, hold?.token_hash)
     const tgConfig = getConfiguredTelegramChatIds(sqlite, settings)
 
+    /** Says once that the campaign is out of gifts, and whether this call was that once. */
     const notifyExhaustion = () => {
-      if (!campaign.exhausted_alerted) {
-        sqlite
-          .prepare('UPDATE campaigns SET exhausted_alerted = 1, updated_at_ms = ? WHERE id = ?')
-          .run(nowMs, campaign.id)
-        if (tgConfig.enabled && tgConfig.chatIds.length > 0) {
-          enqueueTelegramDeliveries(sqlite, {
-            eventType: 'EXHAUSTED',
-            chatIds: tgConfig.chatIds,
+      if (campaign.exhausted_alerted) return false
+      sqlite
+        .prepare('UPDATE campaigns SET exhausted_alerted = 1, updated_at_ms = ? WHERE id = ?')
+        .run(nowMs, campaign.id)
+      if (tgConfig.enabled && tgConfig.chatIds.length > 0) {
+        enqueueTelegramDeliveries(sqlite, {
+          eventType: 'EXHAUSTED',
+          chatIds: tgConfig.chatIds,
+          campaignId: campaign.id,
+          payloadText: formatExhaustedTelegramText({
+            campaignName: campaign.name,
             campaignId: campaign.id,
-            payloadText: formatExhaustedTelegramText({
-              campaignName: campaign.name,
-              campaignId: campaign.id,
-              appOrigin,
-            }),
-            nowMs,
-          })
-        }
+            appOrigin,
+          }),
+          nowMs,
+        })
       }
+      return true
     }
 
     if (eligibleSectors.length === 0) {
@@ -486,14 +488,16 @@ export function executeAtomicSpin(
     // 6. Deduplicated LOW_STOCK & DEPLETED alerts (INV-3.5, A9)
     if (chosen.stock_cap !== null) {
       const remaining = chosen.stock_cap - newIssuedCount
-      if (remaining === 0 && !hasAvailableStock(sqlite, campaign.id)) notifyExhaustion()
+      // The end of the last gift is the end of the campaign: one message says both.
+      const closed =
+        remaining === 0 && !hasAvailableStock(sqlite, campaign.id) && notifyExhaustion()
       if (remaining === 0 && !chosen.depleted_alerted) {
         sqlite
           .prepare(
             'UPDATE campaign_sectors SET depleted_alerted = 1, low_stock_alerted = 1 WHERE id = ?'
           )
           .run(chosen.id)
-        if (tgConfig.enabled && tgConfig.chatIds.length > 0) {
+        if (!closed && tgConfig.enabled && tgConfig.chatIds.length > 0) {
           enqueueTelegramDeliveries(sqlite, {
             eventType: 'LOW_STOCK',
             chatIds: tgConfig.chatIds,
@@ -597,6 +601,7 @@ export function executeAtomicSpin(
         (sectorRules.transferability ?? legal.transferability) === 'PHONE_BOUND'
           ? 'CODE_BOUND'
           : (sectorRules.transferability ?? legal.transferability),
+      event: inviteEvent(appearance),
       resultHeadline: sectorOverride.headline || result.resultHeadline,
       resultDescription: sectorOverride.description || result.resultDescription,
       resultImagePath: sectorOverride.imagePath ?? null,

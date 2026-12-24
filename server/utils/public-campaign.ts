@@ -1,7 +1,10 @@
 import type { H3Event } from 'h3'
+import { reviewLinks } from '../../shared/domain/after-visit'
+import { buildSqnsBookingUrl } from '../../shared/domain/sqns'
+import type { PresetId } from '../../shared/constants/presets'
 import { enabledBots } from '../../shared/domain/gift-delivery'
 import { giftBot } from './gift-bot-config'
-import { buildPublicCampaignDTO, getClinicSettingsRow } from './campaign-mapper'
+import { buildPublicCampaignDTO, getClinicSettingsRow, safeJsonParse } from './campaign-mapper'
 import { getSqlite, type SqliteClient } from '../db/client'
 import type { DbCampaignRow, DbSectorRow } from './campaign-mapper'
 import { throwApiError } from './errors'
@@ -18,10 +21,8 @@ export function loadPublishedCampaign(event: H3Event) {
   }
 
   const sqlite = getSqlite()
-  const campaign = sqlite.prepare('SELECT * FROM campaigns WHERE slug = ?').get(slug) as
-    DbCampaignRow | undefined
-
-  if (!campaign || campaign.status === 'DRAFT') {
+  const campaign = findPublished(sqlite, slug)
+  if (!campaign) {
     throwApiError(event, {
       statusCode: 404,
       code: 'CAMPAIGN_NOT_FOUND',
@@ -30,6 +31,39 @@ export function loadPublishedCampaign(event: H3Event) {
   }
 
   return { sqlite, campaign, sectors: readSectors(sqlite, campaign.id) }
+}
+
+/** A draft answers like an address that never existed. */
+function findPublished(sqlite: SqliteClient, slug: string) {
+  return sqlite
+    .prepare("SELECT * FROM campaigns WHERE slug = ? AND status <> 'DRAFT'")
+    .get(slug) as DbCampaignRow | undefined
+}
+
+/** The page after the visit: the campaign's look, the clinic's review pages, nothing about a guest. */
+export function afterVisit(sqlite: SqliteClient, slug: string, now = Date.now()) {
+  const settings = getClinicSettingsRow(sqlite)
+  const row = findPublished(sqlite, slug)
+  const dto = row && guestCampaign(row, readSectors(sqlite, row.id), settings, now)
+  return {
+    reviews: reviewLinks(safeJsonParse(settings.review_links_json, {})),
+    /** The link kept in the cabinet: the one of the campaign, or the clinic's own. */
+    bookingUrl:
+      dto?.result.sqnsBookingUrl ?? buildSqnsBookingUrl(settings.default_sqns_booking_url, ''),
+    campaign: dto
+      ? {
+          slug: dto.slug,
+          headline: dto.appearance.headline,
+          presetId: dto.themePreset as PresetId,
+          headerStyle: dto.appearance.headerStyle,
+          backgroundImagePath: dto.appearance.backgroundImagePath,
+          logoImagePath: dto.appearance.logoImagePath,
+          showLogo: dto.appearance.showLogo,
+          /** A friend is invited only to a campaign that still gives gifts. */
+          open: dto.publicState === 'wheel',
+        }
+      : null,
+  }
 }
 
 function readSectors(sqlite: SqliteClient, id: string) {

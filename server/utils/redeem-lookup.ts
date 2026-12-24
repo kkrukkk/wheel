@@ -51,6 +51,7 @@ function mapLookupRow(row: LookupJoinedRow, nowMs: number) {
       : 'По персональному коду',
     prizeNominal: snap.shortLabel || 'Подарок',
     prizeTitle: snap.fullTitle || 'Подарочный сертификат',
+    event: snap.event ?? null,
     ...frozenConditions(snap),
     code: row.code,
     codeMode: row.code_mode,

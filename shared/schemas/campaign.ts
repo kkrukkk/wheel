@@ -5,6 +5,7 @@ import {
   readStockCopy,
   type Mechanic,
 } from '../domain/mechanic'
+import { QUIZ_LIMITS, starterQuiz } from '../domain/quiz'
 import { giftMethods, readGiftMethod } from '../domain/gift-delivery'
 import { z } from 'zod'
 import {
@@ -63,10 +64,39 @@ const campaignFormFieldSchema = z.object({
 })
 export type CampaignFormField = z.infer<typeof campaignFormFieldSchema>
 
+/** A draft keeps an event that is not filled in yet: what is missing stops only the publishing. */
+const inviteEventSchema = z.object({
+  date: z.iso.date('Укажите дату мероприятия.').or(z.literal('')),
+  time: z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/, 'Укажите время начала.'),
+  place: z.string().trim().max(160, 'Место — до 160 символов.'),
+})
+export type InviteEvent = z.infer<typeof inviteEventSchema>
+
+/** Blank texts survive a save of the draft, like a half-filled event. */
+const quizQuestionSchema = z.object({
+  text: z.string().trim().max(QUIZ_LIMITS.text, `Вопрос — до ${QUIZ_LIMITS.text} символов.`),
+  answers: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(36),
+        label: z
+          .string()
+          .trim()
+          .max(QUIZ_LIMITS.label, `Ответ — до ${QUIZ_LIMITS.label} символов.`),
+      })
+    )
+    .max(QUIZ_LIMITS.answers.max),
+})
+export type QuizQuestion = z.infer<typeof quizQuestionSchema>
+
 export const appearanceConfigSchema = z.object({
   mechanic: z.preprocess(readMechanic, z.enum(mechanics)).default('wheel'),
   giftMethod: z.preprocess(readGiftMethod, z.enum(giftMethods)).default('phone'),
   botPhoneRequired: z.boolean().default(true),
+  /** An invitation to something with a date and a place. */
+  event: inviteEventSchema.nullable().default(null),
+  /** The questions of «Подбор». Which gifts an answer suits is kept with the gifts. */
+  quiz: z.array(quizQuestionSchema).max(QUIZ_LIMITS.questions.max).default([]),
   headerStyle: z.enum(HEADER_STYLES).default('plain'),
   rimStyle: z.enum(WHEEL_RIM_STYLES).default('architectural'),
   textMode: z.enum(WHEEL_TEXT_MODES).default('auto'),
@@ -78,7 +108,7 @@ export const appearanceConfigSchema = z.object({
     .trim()
     .min(1, 'Укажите заголовок страницы.')
     .max(160, 'Заголовок страницы — до 160 символов.')
-    .default('Подарки к вашему визиту'),
+    .default(mechanicCopy.wheel.headline),
   subtitle: z.string().trim().max(320).default(''),
   ctaLabel: z
     .preprocess(
@@ -206,6 +236,9 @@ export const prizePayloadSchema = z.object({
 })
 export type PrizePayload = z.infer<typeof prizePayloadSchema>
 
+/** Answers of «Подбор» that lead to this gift. */
+const quizAnswersSchema = z.array(z.string().max(36)).max(20).optional()
+
 export const offerRulesSchema = z.object({
   eligibleServicesText: z.string().trim().max(240).default('Процедуры клиники Re’Me'),
   minCheckRub: z.number().int().min(0).max(5_000_000).nullable().default(null),
@@ -214,6 +247,7 @@ export const offerRulesSchema = z.object({
   transferability: z.enum(TRANSFERABILITY_VALUES).optional(),
   patientEligibility: z.enum(PATIENT_ELIGIBILITY_VALUES).optional(),
   minAge: z.number().int().min(14).max(21).optional(),
+  quizAnswers: quizAnswersSchema,
 })
 export type OfferRules = z.infer<typeof offerRulesSchema>
 
@@ -276,6 +310,7 @@ const sectorInputSchema = z.object({
   bookingLabel: bookingLabelSchema,
   sqnsUrlOverride: z.string().trim().max(500).optional().default(''),
   resultImagePath: z.string().trim().max(260).nullable().optional(),
+  quizAnswers: quizAnswersSchema,
 })
 export type SectorEditorInput = z.infer<typeof sectorInputSchema>
 
@@ -326,8 +361,9 @@ export const campaignEditorPayloadSchema = z.object({
   form: formConfigSchema,
   legal: legalConfigSchema,
   result: resultConfigSchema,
-  // Retired gifts with issued certificates stay in the ledger. Only 2–12 may be active.
-  sectors: z.array(sectorInputSchema).min(2).max(256),
+  // Retired gifts with issued certificates stay in the ledger. How many may be active depends on
+  // the mechanic: one for an invitation, 2–12 for a draw.
+  sectors: z.array(sectorInputSchema).min(1).max(256),
   editRevision: z.number().int().positive().optional(),
 })
 export type CampaignEditorPayload = z.infer<typeof campaignEditorPayloadSchema>
@@ -347,11 +383,13 @@ export const linkCoverSchema = z.object({
     logoImagePath: true,
     ogImagePath: true,
     backgroundImagePath: true,
+    event: true,
+    quiz: true,
   }),
   sectors: z
     .array(
       sectorInputSchema
-        .pick({ shortLabel: true, colorHex: true, featured: true })
+        .pick({ shortLabel: true, fullTitle: true, colorHex: true, featured: true })
         .extend({ isDepleted: z.boolean() })
     )
     .min(1)
@@ -427,6 +465,7 @@ export function buildDefaultAppearance(
     mechanic,
     ...mechanicCopy[mechanic],
     rimStyle: getPresetById(presetId).rimStyle,
+    ...(mechanic === 'quiz' && { quiz: starterQuiz(), pageLayout: 'spin_first' }),
   })
 }
 
@@ -440,7 +479,17 @@ export function buildDefaultResult(sqnsUrl?: string): ResultConfig {
   })
 }
 
-export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
+export function buildStarterSectors(
+  presetId: PresetId,
+  mechanic: Mechanic = 'wheel'
+): SectorEditorInput[] {
+  const gifts = starterGifts(presetId)
+  return mechanic === 'invite'
+    ? gifts.filter((gift) => gift.prizeType === 'FREE_SERVICE_OR_GIFT')
+    : gifts
+}
+
+function starterGifts(presetId: PresetId): SectorEditorInput[] {
   const colors = wheelColors(getPresetById(presetId).wheel, 6)
   const massage = '45 минут авторского массажа лица, шеи и декольте'
   return [
@@ -448,6 +497,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 0,
       status: 'ACTIVE',
       shortLabel: '6 000 ₽',
+      quizAnswers: ['new', 'doctor', 'later'],
       shortSublabel: 'BELLARTI',
       fullTitle: 'Сертификат 6 000 ₽ на процедуру BELLARTI «Белая коза»',
       serviceLine: 'на процедуру BELLARTI «Белая коза»',
@@ -472,6 +522,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 1,
       status: 'ACTIVE',
       shortLabel: '4 000 ₽',
+      quizAnswers: ['care', 'doctor', 'month'],
       shortSublabel: 'BELLARTI',
       fullTitle: 'Сертификат 4 000 ₽ на процедуру BELLARTI «Белая коза»',
       serviceLine: 'на процедуру BELLARTI «Белая коза»',
@@ -496,6 +547,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 2,
       status: 'ACTIVE',
       shortLabel: 'Массаж',
+      quizAnswers: ['rest', 'hands', 'soon'],
       shortSublabel: '45 минут',
       fullTitle: `${massage} в подарок`,
       serviceLine: `${massage} в подарок`,
@@ -522,6 +574,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 3,
       status: 'ACTIVE',
       shortLabel: '3 000 ₽',
+      quizAnswers: ['care', 'doctor', 'soon'],
       shortSublabel: 'инъекции',
       fullTitle: 'Сертификат 3 000 ₽ на инъекционную косметологию',
       serviceLine: 'на инъекционную косметологию в Re’Me Clinic',
@@ -546,6 +599,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 4,
       status: 'ACTIVE',
       shortLabel: '−10%',
+      quizAnswers: ['new', 'device', 'month'],
       shortSublabel: 'Morpheus8',
       fullTitle: 'Скидка 10% на RF-лифтинг Morpheus8',
       serviceLine: 'на аппаратный RF-лифтинг Morpheus8',
@@ -570,6 +624,7 @@ export function buildStarterSectors(presetId: PresetId): SectorEditorInput[] {
       displayOrder: 5,
       status: 'ACTIVE',
       shortLabel: '1 500 ₽',
+      quizAnswers: ['care', 'hands', 'soon'],
       shortSublabel: 'уход Re’Me',
       fullTitle: 'Сертификат 1 500 ₽ на уходовые процедуры Re’Me Clinic',
       serviceLine: 'на уходовые процедуры Re’Me Clinic',

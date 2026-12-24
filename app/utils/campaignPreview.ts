@@ -5,9 +5,12 @@ import { isSectorDepleted, resolveVisibleWheelSectors } from '~~/shared/domain/w
 import type { CampaignViewModel } from '~~/shared/constants/presets'
 import { sectorBenefit, type CampaignEditorPayload } from '~~/shared/schemas/campaign'
 import { buildSqnsBookingUrl } from '~~/shared/domain/sqns'
+import { effectiveValidity, inviteEvent } from '~~/shared/domain/invite'
+import { suitableGift } from '~~/shared/domain/quiz'
 import { sectorKey } from './editorControls'
 import {
   formatValidityRu,
+  formatMskDateYmd,
   formatMskDateYmdLongRu,
   issuanceEndMs,
   mskDateEndInclusiveMs,
@@ -15,7 +18,10 @@ import {
 } from '~~/shared/domain/msk'
 
 export function editorIssuanceEndMs(d: CampaignEditorPayload) {
-  return issuanceEndMs(d.endsAtDate ? mskDateEndInclusiveMs(d.endsAtDate) : null, d)
+  return issuanceEndMs(
+    d.endsAtDate ? mskDateEndInclusiveMs(d.endsAtDate) : null,
+    effectiveValidity(d, inviteEvent(d.appearance))
+  )
 }
 
 export function campaignPreviewSectors(d: CampaignEditorPayload, simulateDepleted = false) {
@@ -45,6 +51,7 @@ export function campaignPreviewSectors(d: CampaignEditorPayload, simulateDeplete
       resultDescriptionOverride: s.resultDescriptionOverride || undefined,
       resultImagePath: s.resultImagePath,
       bookingLabel: s.bookingLabel,
+      quizAnswers: s.quizAnswers,
       sqnsUrlOverride: s.sqnsUrlOverride
         ? buildSqnsBookingUrl(s.sqnsUrlOverride, d.slug)
         : undefined,
@@ -59,7 +66,8 @@ export function campaignPreview(
   status: CampaignViewModel['status'],
   sectors = campaignPreviewSectors(d)
 ): CampaignViewModel {
-  const expiresDisplay = formatValidityRu(d)
+  const event = inviteEvent(d.appearance)
+  const expiresDisplay = formatValidityRu(effectiveValidity(d, event))
   const endsAtMs = editorIssuanceEndMs(d)
   return {
     id: id,
@@ -70,7 +78,9 @@ export function campaignPreview(
     // The same words the public page puts in its header.
     countdownLabel: endsAtMs ? formatCampaignCountdownMsk(endsAtMs) : 'Акция открыта',
     expiresDisplay,
-    showCountdown: Boolean(d.showCountdown && endsAtMs),
+    showCountdown: Boolean(
+      d.showCountdown && endsAtMs && !(event && formatMskDateYmd(endsAtMs) === event.date)
+    ),
     exhaustedMode: d.exhaustedSectorMode,
     presetId: d.themePreset,
     mechanic: d.appearance.mechanic,
@@ -82,6 +92,10 @@ export function campaignPreview(
     giftMethod: d.appearance.giftMethod,
     botPhoneRequired: d.appearance.botPhoneRequired,
     allowRespin: d.appearance.allowRespin,
+    event,
+    /** The link for a friend stands on a used certificate while the campaign gives gifts. */
+    open: true,
+    quiz: d.appearance.mechanic === 'quiz' ? d.appearance.quiz : undefined,
     pageLayout: d.appearance.pageLayout,
     headline: d.appearance.headline,
     ctaLabel: d.appearance.ctaLabel,
@@ -101,7 +115,8 @@ export function campaignPreview(
 /** Preview-only test draw (never used for real patient draws — INV-1.1 / INV-10.2) */
 function simulatePrize(
   campaign: CampaignViewModel,
-  previous: HeldPrize | null = null
+  previous: HeldPrize | null = null,
+  answers: readonly string[] = []
 ): HeldPrize | null {
   const all = campaign.sectors.filter((s) => !s.isDepleted && (s.probabilityPct ?? 0) > 0)
   const candidates = all.filter((s) => s.id !== previous?.winningSectorId)
@@ -109,11 +124,19 @@ function simulatePrize(
   if (!candidates.length) return null
   const total = candidates.reduce((acc, s) => acc + (s.probabilityPct ?? 0), 0)
   let roll = Math.random() * total
+  // The toolbar shows a result without the questions: it answers them at random.
+  const chosen = answers.length
+    ? answers
+    : campaign.quiz?.flatMap(({ answers: list }) =>
+        list.length ? [list[Math.floor(Math.random() * list.length)]!.id] : []
+      )
   const winner =
+    (chosen && suitableGift(candidates, chosen)) ??
     candidates.find((s) => {
       roll -= s.probabilityPct ?? 0
       return roll < 0
-    }) ?? candidates.at(-1)!
+    }) ??
+    candidates.at(-1)!
   return {
     winningSectorId: winner.id,
     landingOffsetRatio: 0.5,
@@ -137,6 +160,7 @@ export function firstScreenLabel(appearance: {
   mechanic?: string
   pageLayout?: string
 }): string {
+  if (appearance.mechanic === 'quiz') return 'Сначала вопросы'
   if (appearance.compareLayouts) return 'Сравнение первых экранов 50/50'
   if (appearance.pageLayout !== 'spin_first') return 'Сначала форма'
   switch (appearance.mechanic) {

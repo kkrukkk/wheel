@@ -21,7 +21,7 @@ export function retentionConflict(db: SqliteClient, days: number, now = Date.now
   const active = db
     .prepare(
       `SELECT name, cooldown_mode, cooldown_days, starts_at_ms, ends_at_ms, validity_mode, validity_fixed_date,
-    validity_relative_days, redemption_hard_cutoff_date FROM campaigns WHERE status='ACTIVE'`
+    validity_relative_days, redemption_hard_cutoff_date, appearance_config_json FROM campaigns WHERE status='ACTIVE'`
     )
     .iterate() as Iterable<DbCampaignRow>
   for (const row of active) {

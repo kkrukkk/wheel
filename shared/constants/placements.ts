@@ -20,6 +20,7 @@ const KNOWN_SOURCES: Record<string, string> = {
   max: 'MAX',
   email: 'Рассылка',
   sms: 'SMS',
+  friend: 'Подруга',
 }
 
 export const ANALYTICS_SOURCES = [...Object.keys(KNOWN_SOURCES), 'direct']

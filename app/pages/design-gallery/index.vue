@@ -14,7 +14,9 @@ import {
   Settings2,
   Square,
 } from '@lucide/vue'
+import CampaignCover from '~/components/admin/CampaignCover.vue'
 import CertificateStatus from '~/components/admin/CertificateStatus.vue'
+import MechanicPicker from '~/components/admin/MechanicPicker.vue'
 import UiSkeleton from '~/components/ui/UiSkeleton.vue'
 import { backdropPath, presetBackdrop } from '~~/shared/constants/campaign-art'
 import UiBadge from '~/components/ui/UiBadge.vue'
@@ -40,6 +42,7 @@ import {
   type EntitlementStatus,
   type PublicScreenState,
 } from '~~/shared/constants/presets'
+import { mechanics, type Mechanic } from '~~/shared/domain/mechanic'
 import { wheelColors } from '~~/shared/domain/wheel'
 
 definePageMeta({ layout: false })
@@ -58,6 +61,8 @@ const filter = ref('archived')
 const section = ref('staff')
 const pane = ref('settings')
 const segment = ref('week')
+const eventTime = ref('19:00')
+const mechanic = ref<Mechanic>('invite')
 const lastMenuAction = ref('—')
 const { push } = useToast()
 
@@ -276,6 +281,7 @@ const campaign = computed<CampaignViewModel>(() => {
             error="Введите номер полностью."
           />
           <UiInput model-value="REME-7KQ2M9PX" label="Код (только чтение)" disabled mono />
+          <UiInput v-model="eventTime" type="time" label="Начало (МСК)" />
           <UiSelect
             v-model="segment"
             label="Период"
@@ -323,6 +329,18 @@ const campaign = computed<CampaignViewModel>(() => {
           <p v-if="moreOpen" id="gallery-disclosure-panel" class="text-label text-ink-secondary">
             Необязательные поля раскрываются по запросу.
           </p>
+
+          <h2 class="pt-4 text-section font-semibold">Механики</h2>
+          <MechanicPicker v-model="mechanic" />
+          <div class="grid grid-cols-2 gap-2">
+            <CampaignCover
+              v-for="item in mechanics"
+              :key="item"
+              :mechanic="item"
+              preset-id="midnight-ruby"
+              class="h-24 rounded-card"
+            />
+          </div>
 
           <h2 class="pt-4 text-section font-semibold">Статусы</h2>
           <div class="flex flex-wrap gap-2">

@@ -34,7 +34,7 @@ test('campaign search and mechanic choices stay usable inside a narrow dialog', 
     'Кофе и янтарь',
   ])
   const choices = modal.getByRole('group', { name: 'Механика' }).getByRole('button')
-  await expect(choices).toHaveCount(3)
+  await expect(choices).toHaveText(['Колесо', 'Конверт', 'Скретч-карта', 'Подбор', 'Приглашение'])
   for (const choice of await choices.all()) {
     await choice.click()
     await expect(choice).toHaveAttribute('aria-pressed', 'true')
@@ -42,6 +42,7 @@ test('campaign search and mechanic choices stay usable inside a narrow dialog', 
   }
   await assertNoHorizontalOverflow(page)
   await assertZeroAxeViolations(page)
+  await modal.getByRole('button', { name: 'Скретч-карта', exact: true }).click()
   await modal.getByRole('button', { name: 'Создать черновик' }).click()
   await expect(page).toHaveURL(/\/admin\/campaigns\/[^/]+\/edit/)
   await expect(page.getByRole('button', { name: 'Скретч-карта', exact: true })).toHaveAttribute(

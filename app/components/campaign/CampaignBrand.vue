@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import RemeMark from '~/components/brand/RemeMark.vue'
 import { HOLIDAY_LOGO, MANAGED_UPLOAD_PATH } from '~~/shared/constants/campaign-art'
-import type { CampaignViewModel } from '~~/shared/constants/presets'
+import type { CampaignLook } from '~~/shared/constants/presets'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ campaign: CampaignViewModel }>()
+const props = defineProps<{ campaign: CampaignLook }>()
 const holidayInk = useId()
 const uploaded = computed(() => {
   const path = props.campaign.logoImagePath

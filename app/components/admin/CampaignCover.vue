@@ -9,6 +9,7 @@ import {
 import { wheelColors } from '~~/shared/domain/wheel'
 import GiftPaper from '~/components/campaign/GiftPaper.vue'
 import ScratchCard from '~/components/campaign/ScratchCard.vue'
+import TicketPicture from '~/components/campaign/TicketPicture.vue'
 import MiniWheelIcon from '~/components/wheel/MiniWheelIcon.vue'
 const props = defineProps<{
   mechanic?: import('~~/shared/domain/mechanic').Mechanic
@@ -52,6 +53,12 @@ const picture = computed(() => {
       class="campaign-cover-wheel absolute top-1/2 aspect-square -translate-1/2"
     >
       <ScratchCard still :preset="presetId" />
+    </span>
+    <span
+      v-else-if="mechanic === 'invite' || mechanic === 'quiz'"
+      class="campaign-cover-wheel absolute top-1/2 -translate-1/2"
+    >
+      <TicketPicture :preset="presetId" :asking="mechanic === 'quiz'" />
     </span>
     <MiniWheelIcon
       v-else

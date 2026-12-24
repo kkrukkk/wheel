@@ -15,7 +15,8 @@ const { openMigratedDatabase, ensureAppendOnlyAuditTriggers } =
   await import('../server/db/client.ts')
 const { defaultFormFields, buildDefaultAppearance, buildDefaultLegal, buildDefaultResult } =
   await import('../shared/schemas/campaign.ts')
-const { DEMO_SQNS_URL: defaultSqns } = await import('../shared/constants/clinic.ts')
+const { CLINIC_PLACE, DEMO_SQNS_URL: defaultSqns } = await import('../shared/constants/clinic.ts')
+const { matchEventCopy } = await import('../shared/domain/invite.ts')
 const { getPresetById } = await import('../shared/constants/presets.ts')
 const { backdropPath, presetBackdrop } = await import('../shared/constants/campaign-art.ts')
 const { wheelColors } = await import('../shared/domain/wheel.ts')
@@ -132,6 +133,16 @@ try {
     hardCutoff = null,
     sectors,
   }) {
+    const draft = {
+      appearance: {
+        ...buildDefaultAppearance(preset, appearance.mechanic),
+        backgroundImagePath: backdropPath(presetBackdrop(preset).id),
+        ...appearance,
+      },
+      form: structuredClone(form),
+      result: { ...baseResult, ...result },
+    }
+    matchEventCopy(draft)
     insCampaign.run({
       id,
       slug,
@@ -144,14 +155,10 @@ try {
       validityDays,
       hardCutoff,
       preset,
-      appearance: JSON.stringify({
-        ...buildDefaultAppearance(preset, appearance.mechanic),
-        backgroundImagePath: backdropPath(presetBackdrop(preset).id),
-        ...appearance,
-      }),
-      form: JSON.stringify(form),
+      appearance: JSON.stringify(draft.appearance),
+      form: JSON.stringify(draft.form),
       legal: JSON.stringify(legal),
-      result: JSON.stringify({ ...baseResult, ...result }),
+      result: JSON.stringify(draft.result),
       publishedAtMs,
       adminId,
       createdAtMs,
@@ -570,6 +577,89 @@ try {
             rules: rules('Уходовые процедуры клиники'),
             staticCode: 'OPENDAYS',
             weight: 40,
+            stockCap: null,
+            lowStockThreshold: 5,
+          },
+        ],
+      })
+
+      // 10. An invitation to an evening at the clinic: one gift, a date, a place and forty seats.
+      seedCampaign({
+        id: 'cmp-new-year-evening',
+        slug: 'new-year-evening',
+        name: 'Новогодний вечер',
+        status: 'ACTIVE',
+        preset: 'midnight-ruby',
+        appearance: {
+          mechanic: 'invite',
+          headline: 'Новогодний вечер в Re’Me',
+          event: { date: formatMskDateYmd(now + 5 * DAY), time: '19:00', place: CLINIC_PLACE },
+        },
+        startsAtMs: now - 2 * DAY,
+        publishedAtMs: now - 2 * DAY,
+        createdAtMs: now - 3 * DAY,
+        sectors: [
+          {
+            ...gift('Ритуал', 'SPA-ритуал для лица', 'для лица', 'SPA-ритуал для лица в подарок'),
+            fullTitle: 'SPA-ритуал для лица в подарок гостям вечера',
+            rules: rules('Ритуалы для лица'),
+            weight: 10,
+            stockCap: 40,
+            lowStockThreshold: 5,
+          },
+        ],
+      })
+
+      // 11. Three questions instead of a draw: every gift names the answers it suits.
+      const suiting = (line, answers, minCheckRub) => ({
+        ...rules(line, minCheckRub),
+        quizAnswers: answers,
+      })
+      seedCampaign({
+        id: 'cmp-gift-finder',
+        slug: 'gift-finder',
+        name: 'Подбор подарка',
+        status: 'ACTIVE',
+        preset: 'coffee-amber',
+        appearance: { mechanic: 'quiz' },
+        startsAtMs: now - 6 * DAY,
+        endsAtMs: now + 40 * DAY,
+        publishedAtMs: now - 6 * DAY,
+        createdAtMs: now - 7 * DAY,
+        sectors: [
+          {
+            ...gift('Массаж', 'Массаж лица 45 мин', '45 минут', '45 минут массажа лица в подарок'),
+            fullTitle: '45 минут авторского массажа лица в подарок',
+            rules: suiting('Авторский массаж лица', ['rest', 'hands', 'soon']),
+            weight: 10,
+            stockCap: 30,
+            lowStockThreshold: 5,
+          },
+          {
+            ...fixed(3000, 'инъекции', 'на инъекционную косметологию в Re’Me Clinic'),
+            fullTitle: 'Сертификат 3 000 ₽ на инъекционную косметологию',
+            rules: suiting(
+              'Инъекционные процедуры клиники',
+              ['care', 'doctor', 'soon', 'later'],
+              10000
+            ),
+            weight: 10,
+            stockCap: null,
+            lowStockThreshold: 5,
+          },
+          {
+            ...percent(10, 'Morpheus8', 'на аппаратный RF-лифтинг Morpheus8'),
+            fullTitle: 'Скидка 10% на RF-лифтинг Morpheus8',
+            rules: suiting('Аппаратный RF-лифтинг Morpheus8', ['new', 'device', 'month']),
+            weight: 10,
+            stockCap: null,
+            lowStockThreshold: 5,
+          },
+          {
+            ...fixed(1500, 'уход Re’Me', 'на уходовые процедуры Re’Me Clinic'),
+            fullTitle: 'Сертификат 1 500 ₽ на уходовые процедуры Re’Me Clinic',
+            rules: suiting('Уходовые программы и диагностика', ['care', 'hands', 'month', 'later']),
+            weight: 10,
             stockCap: null,
             lowStockThreshold: 5,
           },

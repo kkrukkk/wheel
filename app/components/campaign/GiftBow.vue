@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BOW } from '~/utils/giftBow'
+import { BOW } from '~~/shared/domain/gift-bow'
 </script>
 
 <template>

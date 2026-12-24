@@ -9,6 +9,9 @@ import { typo, prizeRest } from '~~/shared/domain/typography'
 
 const result = defineModel<CampaignEditorPayload['result']>({ required: true })
 const props = defineProps<{
+  /** An invitation gives one gift without a draw; an event also needs no booking. */
+  invite?: boolean
+  event?: boolean
   sectors: SectorEditorInput[]
   selected: string
   status: EntitlementStatus | undefined
@@ -64,6 +67,7 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
       </button>
     </div>
     <UiSelect
+      v-if="sectors.length > 1"
       label="Подарок для предпросмотра"
       :model-value="selected"
       :options="prizeOptions"
@@ -115,6 +119,7 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
       :rows="1"
     />
     <UiInput
+      v-if="!event"
       v-model="result.sqnsBookingUrl"
       data-field="result.sqnsBookingUrl"
       :error="fieldError('result.sqnsBookingUrl')"
@@ -128,7 +133,8 @@ const resultStatusPreviewOptions: Array<{ id: EntitlementStatus; label: string }
       hint="Метка акции добавится автоматически при переходе гостя на запись."
     />
     <p class="text-label text-ink-secondary">
-      Тестовый розыгрыш не создаёт заявку и не расходует подарки.
+      {{ invite ? 'Проверка выдачи' : 'Тестовый розыгрыш' }} не создаёт заявку и не расходует
+      подарки.
     </p>
   </fieldset>
 </template>

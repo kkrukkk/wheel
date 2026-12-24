@@ -338,6 +338,7 @@ html[data-surface='campaign'] {
   color: var(--cmp-soft);
   font-size: var(--text-data);
   line-height: 1.4;
+  text-wrap: pretty;
 }
 
 /* The second turn: the first gift folds to a line, and the whole wheel is on screen. */
@@ -407,6 +408,83 @@ html[data-surface='campaign'] {
   font-size: var(--text-data);
   line-height: 1.4;
 }
+.certificate-status > :first-child {
+  margin-bottom: 0.25rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+/* An invitation: the campaign's headline over its ticket, on the ticket's own edge. */
+.ticket-title {
+  width: min(100% - 2 * var(--cmp-gutter), 28.5rem);
+  margin: 0 auto 1.25rem;
+}
+/* «Подбор»: a question on the sheet, its answers on the stub. The gift comes on the same ticket. */
+.quiz-question {
+  margin-top: 0.5rem;
+  font-size: 1.75rem;
+  line-height: 1.16;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.quiz-question--long {
+  font-size: 1.4375rem;
+  line-height: 1.24;
+}
+.quiz-question:focus {
+  outline: none;
+}
+/* Two lines of the longest usual question: the answers stay under the thumb from step to step. */
+.campaign-quiz > .gift-face {
+  min-height: 9.5rem;
+}
+/* There is no seal on this sheet: the question has all of its width. */
+.quiz-turn {
+  grid-column: 1 / -1;
+}
+.quiz-answers {
+  display: grid;
+  gap: 0.5rem;
+}
+.quiz-answer {
+  width: 100%;
+  min-height: var(--cmp-control-height);
+  padding: 0.625rem 1rem;
+  border: 2px solid transparent;
+  border-radius: var(--cmp-radius);
+  color: var(--cmp-paper-ink);
+  background: var(--cmp-paper);
+  font-size: var(--text-body);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: start;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-fast);
+}
+.quiz-answer:focus-visible {
+  outline: 2px solid var(--surface-focus);
+  outline-offset: 2px;
+}
+.quiz-answer[aria-pressed='true'] {
+  border-color: var(--cmp-deep-cta);
+  background: color-mix(in srgb, var(--cmp-deep-cta) 34%, var(--cmp-paper));
+}
+@media (hover: hover) and (pointer: fine) {
+  .quiz-answer:not([aria-disabled]):hover {
+    background: color-mix(in srgb, var(--cmp-deep-cta) 22%, var(--cmp-paper));
+  }
+}
+.quiz-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  margin: 0.5rem auto -0.5rem;
+  text-align: center;
+}
+.campaign-quiz .campaign-hint {
+  text-align: center;
+}
+
 /* Two pieces torn along one line: the gift on paper, the code or the form on the deep colour. */
 .campaign-ticket {
   --notch: 0.625rem;
@@ -680,7 +758,7 @@ html[data-surface='campaign'] {
   .campaign-message-actions {
     justify-items: start;
   }
-  .campaign-message-actions > .campaign-cta {
+  .campaign-message-actions > :is(.campaign-cta, .campaign-places) {
     width: var(--measure);
   }
   .prize-comparison {
@@ -701,14 +779,17 @@ html[data-surface='campaign'] {
     min-height: clamp(11rem, 14.5cqw, 16rem);
     padding: calc(var(--sheet-pad) * 0.75);
   }
+  .ticket-title {
+    width: var(--ticket);
+    margin: 0 0 clamp(1.25rem, 2cqw, 2.25rem);
+  }
   .certificate-status {
     width: var(--ticket);
     margin: 0 0 1.5rem;
     font-size: var(--text-body);
   }
   .certificate-status > :first-child {
-    font-size: clamp(1.5rem, 2.1cqw, 2rem);
-    line-height: 1.2;
+    font-size: clamp(1.75rem, 2.4cqw, 2.5rem);
   }
   .campaign-ticket {
     grid-template-columns: minmax(0, 1fr) max(43%, 22rem);
@@ -744,8 +825,21 @@ html[data-surface='campaign'] {
     width: min(22cqi, 7rem);
     margin: 2.25rem 0 0;
   }
+  /* The question stands level with its answers. */
+  .campaign-quiz > .gift-face {
+    grid-template-rows: none;
+    align-content: center;
+  }
+  .quiz-question {
+    margin-top: 0.75rem;
+    font-size: clamp(2.25rem, 8.5cqi, 3.25rem);
+  }
+  .quiz-question--long {
+    font-size: clamp(1.625rem, 5.75cqi, 2.25rem);
+  }
   .campaign-ticket .gift-seal ~ .gift-limits {
     grid-area: 5 / 1;
+    align-content: center;
     padding-right: 26cqi;
   }
   .campaign-ticket .gift-kicker {
@@ -759,7 +853,7 @@ html[data-surface='campaign'] {
   }
   .campaign-ticket .gift-limits {
     grid-row: 5;
-    align-content: center;
+    align-content: start;
     margin-top: clamp(1rem, 5cqi, 2rem);
     padding-top: clamp(1rem, 4cqi, 1.5rem);
     font-size: clamp(0.9375rem, 3.5cqi, 1.125rem);

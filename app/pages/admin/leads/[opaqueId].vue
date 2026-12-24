@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw } from '@lucide/vue'
+import { AlertTriangle, ArrowLeft, CalendarDays, ChevronDown, RefreshCw } from '@lucide/vue'
 import AdminShell from '~/components/admin/AdminShell.vue'
 import EraseDataDialog from '~/components/admin/EraseDataDialog.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
@@ -16,7 +16,9 @@ import {
   formatDeviceTypeRu,
   formatTelegramDeliveryStatusRu,
 } from '~~/shared/domain/audit-labels'
-import { formatEntitlementStatusRu } from '~~/shared/domain/entitlement-state'
+import { ARRIVAL_LABEL, formatEntitlementStatusRu } from '~~/shared/domain/entitlement-state'
+import { eventDayLabel } from '~~/shared/domain/invite'
+import { typo } from '~~/shared/domain/typography'
 import type { LeadDetailDTO } from '~~/shared/domain/lead-detail'
 import LeadConsentProof from '~/components/admin/leads/LeadConsentProof.vue'
 import LeadFollowUp from '~/components/admin/leads/LeadFollowUp.vue'
@@ -227,7 +229,10 @@ const claimedBy = {
             </div>
             <span ref="certificateStatus" tabindex="-1" class="rounded-control">
               <UiBadge :tone="formatEntitlementStatusRu(lead.status).tone">
-                {{ formatEntitlementStatusRu(lead.status).label }}
+                {{
+                  formatEntitlementStatusRu(lead.status, lead.event ? ARRIVAL_LABEL : undefined)
+                    .label
+                }}
               </UiBadge>
             </span>
           </div>
@@ -265,6 +270,10 @@ const claimedBy = {
                 </p>
               </div>
             </div>
+            <p v-if="lead.event" class="flex gap-2 text-data font-medium text-pretty text-ink">
+              <CalendarDays class="mt-px size-4.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+              {{ typo(eventDayLabel(lead.event) + ' · ' + lead.event.place) }}
+            </p>
             <CertificateTerms :item="lead" class="text-data" />
 
             <LeadCertificateActions
@@ -280,7 +289,9 @@ const claimedBy = {
             class="mt-4 grid grid-cols-1 gap-3 border-t border-border pt-4 text-data wrap-anywhere sm:grid-cols-2"
           >
             <div v-if="lead.redeemedAtMsk">
-              <dt class="text-label text-ink-secondary">Погашение</dt>
+              <dt class="text-label text-ink-secondary">
+                {{ lead.event ? 'Приход' : 'Погашение' }}
+              </dt>
               <dd class="mt-0.5 text-ink tabular-nums">
                 {{ lead.redeemedAtMsk }} ({{ lead.redeemedBy || 'сотрудник' }})
                 <span v-if="lead.redemptionNote" class="block text-ink-secondary">

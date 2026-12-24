@@ -220,7 +220,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onReturn)
           </div>
         </div>
         <p v-else-if="!report.calls.length" class="px-4 py-8 text-center text-ink-secondary">
-          Звонить некому. Гости появятся здесь сразу после розыгрыша.
+          Звонить некому. Гости появятся здесь, как только получат подарок.
         </p>
         <ul v-else class="divide-y divide-border">
           <li

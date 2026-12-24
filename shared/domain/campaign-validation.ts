@@ -9,13 +9,16 @@ import {
   parseRuOrIsoDateToYmd,
 } from './msk'
 import { lowerFirst } from './field-errors'
+import { healthWord, QUIZ_LIMITS, suits } from './quiz'
 import { isSafeHttpUrl, isSqnsUrl } from './sqns'
 import { crampedLabels, resolveVisibleWheelSectors } from './wheel'
+import { effectiveValidity, inviteEvent } from './invite'
 import {
   campaignEditorPayloadSchema,
   LEGAL_DOCUMENTS,
   readDiscountValue,
   type CampaignEditorPayload,
+  type InviteEvent,
 } from '../schemas/campaign'
 
 export type ValidationTab = 'campaign' | 'appearance' | 'sectors' | 'form' | 'result'
@@ -73,7 +76,14 @@ export interface PublishReadinessResult {
 /** Catch explicit claims in the short public copy, without attempting to interpret legal prose. */
 function validateOfferCopy(payload: CampaignEditorPayload, issues: ValidationIssue[]) {
   const live = payload.sectors.filter((s) => s.status === 'ACTIVE')
-  const equal = live.every((s) => s.stockCap === null && s.weight === live[0]?.weight)
+  // One gift reaches everybody exactly when it has no limit. There is no switch for it.
+  const guaranteed =
+    payload.appearance.mechanic === 'invite'
+      ? live.every((s) => s.stockCap === null)
+      : payload.isGuaranteedPrize
+  const equal =
+    payload.appearance.mechanic !== 'quiz' &&
+    live.every((s) => s.stockCap === null && s.weight === live[0]?.weight)
   const copy: [ValidationTab, string, string | undefined][] = [
     ['campaign', 'appearance.headline', payload.appearance.headline],
     ['campaign', 'appearance.ctaLabel', payload.appearance.ctaLabel],
@@ -105,8 +115,8 @@ function validateOfferCopy(payload: CampaignEditorPayload, issues: ValidationIss
       })
     }
     if (
-      !payload.isGuaranteedPrize &&
-      /гарантированн(?:ый|ая) (?:подар|приз|сертификат|выгод|скидк)|(?:подарок|приз|сертификат) (?:гарантирован|каждому)|каждому (?:подарок|приз|сертификат)/.test(
+      !guaranteed &&
+      /гарантированн(?:ый|ая) (?:подар|приз|сертификат|выгод|скидк)|(?:подарок|приз|сертификат) (?:гарантирован|каждому)|каждому (?:[а-яё]+ )?(?:подарок|приз|сертификат)|гарантированно/.test(
         text
       )
     ) {
@@ -116,10 +126,72 @@ function validateOfferCopy(payload: CampaignEditorPayload, issues: ValidationIss
         field,
         severity: 'blocker',
         message:
-          'Уберите обещание подарка каждому или включите гарантию и оставьте подарок без лимита.',
+          payload.appearance.mechanic === 'invite'
+            ? 'Количество ограничено, поэтому подарок достанется не каждому. Уберите обещание или снимите лимит.'
+            : 'Уберите обещание подарка каждому или включите гарантию и оставьте подарок без лимита.',
       })
     }
   }
+}
+
+/** «Подбор»: every question has something to choose from, and some answer to it leads to a gift. */
+function validateQuiz(
+  { appearance, sectors }: CampaignEditorPayload,
+  issues: ValidationIssue[],
+  warnings: ValidationIssue[]
+) {
+  const { quiz } = appearance
+  const gifts = sectors.filter((sector) => sector.status === 'ACTIVE')
+  const add = (code: string, field: string, message: string) =>
+    issues.push({ code, tab: 'campaign', field, severity: 'blocker', message })
+  const ids = quiz.flatMap((question) => question.answers.map((answer) => answer.id))
+  if (
+    appearance.pageLayout !== 'spin_first' ||
+    appearance.compareLayouts ||
+    appearance.allowRespin ||
+    new Set(ids).size !== ids.length
+  )
+    issues.push({
+      code: 'QUIZ_SETUP',
+      tab: 'campaign',
+      severity: 'blocker',
+      message:
+        'В подборе сначала вопросы, потом номер, без второй попытки и сравнения экранов. Выберите механику заново.',
+    })
+  const { min, max } = QUIZ_LIMITS.questions
+  if (quiz.length < min || quiz.length > max)
+    add('QUIZ_LENGTH', 'appearance.quiz', `Задайте от ${min} до ${max} вопросов.`)
+  const about = (word: string) =>
+    `Уберите слово «${word}»: на странице акции нельзя спрашивать о здоровье.`
+  const idle: string[] = []
+  quiz.forEach((question, i) => {
+    const at = `appearance.quiz.${i}.`
+    const word = healthWord(question.text)
+    if (!question.text) add('QUIZ_TEXT', at + 'text', 'Напишите вопрос.')
+    else if (word) add('QUIZ_HEALTH', at + 'text', about(word))
+    question.answers.forEach((answer, j) => {
+      const found = healthWord(answer.label)
+      const field = `${at}answers.${j}.label`
+      if (!answer.label) add('QUIZ_ANSWER', field, 'Напишите ответ или удалите его.')
+      else if (found) add('QUIZ_HEALTH', field, about(found))
+    })
+    const lost = question.answers.filter((answer) => !gifts.some((gift) => suits(gift, answer.id)))
+    if (question.answers.length < QUIZ_LIMITS.answers.min)
+      add('QUIZ_ANSWERS', at + 'answers', 'Дайте хотя бы два ответа.')
+    else if (lost.length === question.answers.length)
+      add('QUIZ_NO_GIFTS', at + 'answers', 'Отметьте под ответами, какие подарки к ним подходят.')
+    else idle.push(...lost.map((answer) => answer.label).filter(Boolean))
+  })
+  if (idle.length)
+    warnings.push({
+      code: 'QUIZ_IDLE_ANSWER',
+      tab: 'campaign',
+      severity: 'warning',
+      message:
+        idle.length === 1
+          ? `Ответ «${idle[0]}» не влияет на подарок. Отметьте, что к нему подходит.`
+          : `Не влияют на подарок ответы: ${idle.map((label) => `«${label}»`).join(', ')}.`,
+    })
 }
 
 export function validateCampaignConfig(
@@ -132,13 +204,32 @@ export function validateCampaignConfig(
     currentSlug?: string
     published?: boolean
     existingSectorsById?: ReadonlyMap<string, { issuedCount: number }>
+    /** The published date and place: tickets already issued keep them. */
+    liveEvent?: InviteEvent | null
   }
 ): PublishReadinessResult {
   const issues: ValidationIssue[] = []
   const warnings: ValidationIssue[] = []
 
   const delivery = payload.appearance
-  if (delivery.giftMethod !== 'phone') {
+  const invite = delivery.mechanic === 'invite'
+  const event = inviteEvent(delivery)
+  const validity = effectiveValidity(payload, event)
+  if (
+    invite &&
+    (delivery.giftMethod !== 'phone' ||
+      delivery.pageLayout !== 'form_first' ||
+      delivery.compareLayouts ||
+      delivery.allowRespin)
+  ) {
+    issues.push({
+      code: 'INVITE_PHONE_ONLY',
+      tab: 'campaign',
+      severity: 'blocker',
+      message:
+        'Приглашение выдаётся сразу по номеру телефона, без мессенджеров и второй попытки. Выберите механику заново.',
+    })
+  } else if (delivery.giftMethod !== 'phone') {
     // One connected bot is enough: the page offers the bots the server has.
     if (opts?.availableBots && !opts.availableBots.length)
       issues.push({
@@ -170,6 +261,7 @@ export function validateCampaignConfig(
           'Общий код требует номер телефона. Включите запрос номера или выберите индивидуальные коды для всех подарков.',
       })
   }
+  if (delivery.mechanic === 'quiz') validateQuiz(payload, issues, warnings)
   const name = campaignEditorPayloadSchema.shape.name.safeParse(payload.name)
   if (!name.success) {
     issues.push({
@@ -274,16 +366,19 @@ export function validateCampaignConfig(
   }
 
   // 3. Validity mode & cooldown checks
-  const fixed = payload.validityMode === 'FIXED_DATE'
-  const field = fixed ? 'validityFixedDate' : 'redemptionHardCutoffDate'
-  const deadline = parseRuOrIsoDateToYmd(payload[field])
-  if ((fixed || payload[field]) && !deadline) {
+  const fixed = validity.validityMode === 'FIXED_DATE'
+  const source = fixed ? 'validityFixedDate' : 'redemptionHardCutoffDate'
+  const field = event ? 'appearance.event.date' : source
+  const deadline = parseRuOrIsoDateToYmd(validity[source])
+  if ((fixed || validity[source]) && !deadline) {
     issues.push({
       code: fixed ? 'MISSING_FIXED_EXPIRY' : 'INVALID_REDEMPTION_CUTOFF',
       tab: 'campaign',
       field,
       severity: 'blocker',
-      message: 'Укажите корректную дату окончания действия сертификата (МСК).',
+      message: event
+        ? 'Укажите дату мероприятия.'
+        : 'Укажите корректную дату окончания действия сертификата (МСК).',
     })
   }
   if (
@@ -297,11 +392,15 @@ export function validateCampaignConfig(
       severity: 'blocker',
       message:
         deadline < today
-          ? 'Срок действия сертификата уже истёк. Выберите новую дату.'
-          : 'Сертификат должен действовать до последнего дня акции включительно.',
+          ? event
+            ? 'Мероприятие уже прошло. Выберите новую дату.'
+            : 'Срок действия сертификата уже истёк. Выберите новую дату.'
+          : event
+            ? 'Акция должна начаться и закончиться не позже дня мероприятия.'
+            : 'Сертификат должен действовать до последнего дня акции включительно.',
     })
   }
-  if (!fixed && (!payload.validityRelativeDays || payload.validityRelativeDays < 1)) {
+  if (!fixed && (!validity.validityRelativeDays || validity.validityRelativeDays < 1)) {
     issues.push({
       code: 'INVALID_RELATIVE_DAYS',
       tab: 'campaign',
@@ -313,19 +412,24 @@ export function validateCampaignConfig(
 
   if (
     opts?.dataRetentionDays &&
-    (deadline || (!fixed && !payload[field])) &&
+    (deadline || (!fixed && !validity[source])) &&
     (fixed ||
-      (Number.isInteger(payload.validityRelativeDays) && Number(payload.validityRelativeDays) > 0))
+      (Number.isInteger(validity.validityRelativeDays) &&
+        Number(validity.validityRelativeDays) > 0))
   ) {
     const firstIssue = startYmd ? Math.max(now, mskDateStartMs(startYmd)) : now
-    const required = minimumRetentionDays(payload, firstIssue)
+    const required = minimumRetentionDays(validity, firstIssue)
     if (required > opts.dataRetentionDays) {
       issues.push({
         code: 'CERTIFICATE_OUTLIVES_RETENTION',
         tab: 'campaign',
-        field: fixed ? 'validityFixedDate' : 'validityRelativeDays',
+        field: fixed ? field : 'validityRelativeDays',
         severity: 'blocker',
-        message: `Данные хранятся ${formatDaysRu(opts.dataRetentionDays)}, а для этого срока нужно ${formatDaysRu(required)}. Сократите срок сертификата или укажите более раннюю предельную дату.`,
+        message:
+          `Данные хранятся ${formatDaysRu(opts.dataRetentionDays)}, а для этого срока нужно ${formatDaysRu(required)}. ` +
+          (event
+            ? 'Начните акцию ближе к дате мероприятия.'
+            : 'Сократите срок сертификата или укажите более раннюю предельную дату.'),
       })
     }
   }
@@ -360,7 +464,16 @@ export function validateCampaignConfig(
   // 4. Sector count, weights, stock & INV-2.1 / INV-6.2 / INV-8.2 / INV-10.3
   validateOfferCopy(payload, issues)
   const activeSectors = payload.sectors.filter((s) => s.status !== 'ARCHIVED')
-  if (activeSectors.length < 2 || activeSectors.length > 12) {
+  if (invite && activeSectors.length !== 1) {
+    issues.push({
+      code: 'INVITE_ONE_GIFT',
+      tab: 'sectors',
+      severity: 'blocker',
+      message: activeSectors.length
+        ? 'В приглашении один подарок. Выберите, какой оставить.'
+        : 'Добавьте подарок, который получит гость.',
+    })
+  } else if (!invite && (activeSectors.length < 2 || activeSectors.length > 12)) {
     issues.push({
       code: 'INVALID_SECTOR_COUNT',
       tab: 'sectors',
@@ -516,7 +629,7 @@ export function validateCampaignConfig(
       issues.push(
         sectorIssue('FEATURED_LIMIT', 'sectors.featured', 'Выделить можно только один подарок.')
       )
-    if (sec.sqnsUrlOverride && !isSqnsUrl(sec.sqnsUrlOverride)) {
+    if (!event && sec.sqnsUrlOverride && !isSqnsUrl(sec.sqnsUrlOverride)) {
       issues.push(
         sectorIssue(
           'INVALID_SECTOR_SQNS_URL',
@@ -592,7 +705,17 @@ export function validateCampaignConfig(
   }
 
   // INV-2.1: Total eligible weight must be > 0
-  if (eligibleTotalWeight <= 0) {
+  if (invite && activeSectors.length && eligibleTotalWeight <= 0) {
+    // Running out is the normal end of a limited invitation: its page can still be edited.
+    warnings.push({
+      code: 'INVITE_SOLD_OUT',
+      tab: 'sectors',
+      field: 'sectors.stockCap',
+      sectorIndex: payload.sectors.indexOf(activeSectors[0]!),
+      severity: 'warning',
+      message: 'Всё разобрали. Чтобы выдавать дальше, увеличьте количество.',
+    })
+  } else if (eligibleTotalWeight <= 0) {
     issues.push({
       code: 'NO_ELIGIBLE_SECTORS',
       tab: 'sectors',
@@ -602,13 +725,44 @@ export function validateCampaignConfig(
   }
 
   // INV-6.2 & INV-6.3: Guaranteed prize requires >= 1 active unlimited sector
-  if (payload.isGuaranteedPrize && unlimitedEligibleCount < 1) {
+  if (!invite && payload.isGuaranteedPrize && unlimitedEligibleCount < 1) {
     issues.push({
       code: 'GUARANTEED_NEEDS_UNLIMITED',
       tab: 'sectors',
       severity: 'blocker',
       message:
         'Чтобы подарок получал каждый гость, оставьте хотя бы один из них без лимита и с весом от 1.',
+    })
+  }
+
+  if (event) {
+    const missing = (field: string, message: string) =>
+      issues.push({
+        code: 'EVENT_INCOMPLETE',
+        tab: 'campaign',
+        field,
+        severity: 'blocker',
+        message,
+      })
+    if (!event.time) missing('appearance.event.time', 'Укажите время начала.')
+    if (event.place.trim().length < 3) missing('appearance.event.place', 'Укажите, куда прийти.')
+  }
+
+  const { liveEvent } = opts ?? {}
+  if (
+    liveEvent &&
+    (liveEvent.date !== event?.date ||
+      liveEvent.time !== event.time ||
+      liveEvent.place !== event.place) &&
+    [...(opts?.existingSectorsById?.values() ?? [])].some((s) => s.issuedCount > 0)
+  ) {
+    warnings.push({
+      code: 'EVENT_CHANGED_AFTER_ISSUE',
+      tab: 'campaign',
+      field: 'appearance.event.date',
+      severity: 'warning',
+      message:
+        'На выданных приглашениях останутся прежние дата, время и место. Сообщите гостям о переносе: их номера есть в разделе «Заявки».',
     })
   }
 
@@ -675,7 +829,9 @@ export function validateCampaignConfig(
     })
   }
   // With the form first a guest leaves the phone number before the ticket shows a minimum bill.
+  // The ticket of an invitation names its conditions before the phone is asked for.
   if (
+    !invite &&
     !payload.legal.rulesUrl &&
     !payload.legal.rulesSummaryText?.trim() &&
     activeSectors.some((sec) => sec.minCheckRub)
@@ -686,7 +842,7 @@ export function validateCampaignConfig(
       field: 'legal.rulesSummaryText',
       severity: 'warning',
       message:
-        'У подарков есть минимальный чек, а гость узнает о нём только после розыгрыша. Напишите об этом в условиях акции.',
+        'У подарков есть минимальный чек, а гость узнает о нём только вместе с подарком. Напишите об этом в условиях акции.',
     })
   }
   if (payload.legal.rulesUrl && !isSafeHttpUrl(payload.legal.rulesUrl)) {
@@ -698,7 +854,12 @@ export function validateCampaignConfig(
       message: 'Укажите корректную ссылку на полные правила акции.',
     })
   }
-  if (payload.result.sqnsBookingUrl && !isSqnsUrl(payload.result.sqnsBookingUrl)) {
+  // Guests of an event come on its day: they are not offered a booking.
+  if (
+    !inviteEvent(payload.appearance) &&
+    payload.result.sqnsBookingUrl &&
+    !isSqnsUrl(payload.result.sqnsBookingUrl)
+  ) {
     issues.push({
       code: 'INVALID_SQNS_URL',
       tab: 'result',

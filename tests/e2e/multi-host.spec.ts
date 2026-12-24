@@ -59,6 +59,9 @@ test.describe('Isolated production hosts and Tilda', () => {
       expect((await page.goto(publicOrigin + path))?.status()).toBe(404)
     }
     expect((await page.goto(unknownOrigin + '/admin/login'))?.status()).toBe(404)
+    // The desk's QR opened by a member of staff still leads to the guest page.
+    await page.goto(adminOrigin + '/spasibo?c=bellarti-winter')
+    await expect(page).toHaveURL(publicOrigin + '/spasibo?c=bellarti-winter')
 
     const login = await signIn(page)
     const sessionHeader = (await login.headersArray()).find(

@@ -66,7 +66,7 @@ export function listAdminCampaigns(
       json_extract(${appearanceJson},'$.rimStyle') AS rimStyle,
       json_extract(${appearanceJson},'$.compareLayouts') AS comparison,
       json_extract(${appearanceJson},'$.allowRespin') AS respin,
-      pending_draft_json IS NOT NULL AS pending,validity_mode,validity_fixed_date,validity_relative_days,redemption_hard_cutoff_date,
+      pending_draft_json IS NOT NULL AS pending,validity_mode,validity_fixed_date,validity_relative_days,redemption_hard_cutoff_date,appearance_config_json,
       CASE status WHEN 'ACTIVE' THEN 0 WHEN 'PAUSED' THEN 1 WHEN 'DRAFT' THEN 2 ELSE 3 END AS priority
     FROM campaigns
     WHERE is_archived=(@status='ARCHIVED') AND (@status IN ('ARCHIVED','ALL') OR status=@status)

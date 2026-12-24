@@ -1,5 +1,6 @@
 import type { GiftChannel } from './gift-delivery'
 import type { EntitlementEffectiveStatus, FollowUpStatus } from '../constants/domain'
+import type { InviteEvent } from '../schemas/campaign'
 import type { EntitlementViewDTO } from '../schemas/public'
 
 export type CertificateConditions = Pick<
@@ -34,6 +35,7 @@ export interface LeadDetailDTO extends CertificateConditions {
   visitType: string
   prizeNominal: string
   prizeTitle: string
+  event: InviteEvent | null
   code: string
   codeMode: 'AUTO_GENERATED' | 'STATIC'
   status: EntitlementEffectiveStatus

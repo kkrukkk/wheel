@@ -96,6 +96,7 @@ export const clinicSettings = sqliteTable(
     defaultSqnsBookingUrl: text('default_sqns_booking_url').notNull().default(''),
     clinicIpAllowlist: text('clinic_ip_allowlist').notNull().default(''),
     dataRetentionDays: integer('data_retention_days').notNull().default(365),
+    reviewLinksJson: text('review_links_json').notNull().default('{}'),
     updatedAtMs: integer('updated_at_ms').notNull(),
   },
   (table) => [check('chk_clinic_settings_singleton', sql`${table.id} = 1`)]

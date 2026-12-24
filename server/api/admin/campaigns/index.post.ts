@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
         legal[key] = clinic[key]
     }
     const result = buildDefaultResult(settings.default_sqns_booking_url)
-    const sectors = buildStarterSectors(body.presetId)
+    const sectors = buildStarterSectors(body.presetId, body.mechanic)
 
     sqlite
       .prepare(

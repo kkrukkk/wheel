@@ -57,6 +57,7 @@ import {
   type FieldIssueLike,
 } from '~~/shared/domain/field-errors'
 import { evaluateContrast, pickAccessibleInk } from '~~/shared/domain/wcag'
+import { eventDayLabel, inviteEvent } from '~~/shared/domain/invite'
 import { formatMskDateRu } from '~~/shared/domain/msk'
 import { pluralRu } from '~~/shared/domain/typography'
 import { campaignChanges } from '~~/shared/domain/campaign-changes'
@@ -228,6 +229,11 @@ watch(
 )
 
 const shareDialogOpen = ref(false)
+/** The same dialog also confirms the first publication: a toast would be gone under it. */
+const justPublished = ref(false)
+watch(shareDialogOpen, (open) => {
+  if (!open) justPublished.value = false
+})
 const reviewList = ref<HTMLElement | null>(null)
 const livePublishConfirmOpen = ref(false)
 const uploadingMedia = ref(false)
@@ -316,6 +322,10 @@ const readiness = computed(() =>
     currentSlug: serverMeta.value?.live.slug,
     published: isLiveCampaign.value,
     existingSectorsById: existingSectorsById.value,
+    liveEvent:
+      isLiveCampaign.value && serverMeta.value
+        ? inviteEvent(serverMeta.value.live.appearance)
+        : null,
   })
 )
 
@@ -390,9 +400,23 @@ const prizeCount = computed(() => {
 })
 
 /** How the campaign will run, as short parts joined by dots in the publish summaries. */
-const summaryParts = computed(() => [
+const invitation = computed(() => draft.value.appearance.mechanic === 'invite')
+const quiz = computed(() => draft.value.appearance.mechanic === 'quiz')
+const summaryParts = computed(() => {
+  if (invitation.value) {
+    const event = inviteEvent(draft.value.appearance)
+    const gift = activeSectors.value.length === 1 ? activeSectors.value[0]!.shortLabel : ''
+    return [mechanicLabels.invite, event ? eventDayLabel(event) : gift || prizeCount.value]
+  }
+  return drawParts.value
+})
+const drawParts = computed(() => [
   mechanicLabels[draft.value.appearance.mechanic],
-  firstScreenLabel(draft.value.appearance),
+  quiz.value
+    ? draft.value.appearance.quiz.length +
+      ' ' +
+      pluralRu(draft.value.appearance.quiz.length, 'вопрос', 'вопроса', 'вопросов')
+    : firstScreenLabel(draft.value.appearance),
   ...(draft.value.appearance.giftMethod === 'phone'
     ? []
     : [giftLabels[draft.value.appearance.giftMethod]]),
@@ -400,7 +424,9 @@ const summaryParts = computed(() => [
 ])
 const publishSummary = computed(() => [
   ...summaryParts.value,
-  draft.value.appearance.allowRespin ? '2\u00a0попытки' : '1\u00a0попытка',
+  ...(invitation.value || quiz.value
+    ? []
+    : [draft.value.appearance.allowRespin ? '2\u00a0попытки' : '1\u00a0попытка']),
 ])
 const firstPublishSummary = computed(() => [
   ...summaryParts.value,
@@ -550,6 +576,8 @@ const sectorAdvancedFields = new Set([
   'sectors.resultDescriptionOverride',
   'sectors.lowStockThreshold',
 ])
+/** The question of «Подбор» whose answers are open for editing. */
+const openQuestion = ref<number | null>(null)
 let jumpingToField = false
 const isJumping = () => jumpingToField
 
@@ -567,6 +595,8 @@ async function focusEditorField(
   if (activeTab.value !== issue.tab) onTabChange(issue.tab)
   const target = issue.target ?? ''
   if (campaignAdvancedFields.has(target)) campaignAdvancedOpen.value = true
+  const question = /^appearance\.quiz\.(\d+)/.exec(target)?.[1]
+  if (question) openQuestion.value = Number(question)
   if (
     ['appearance.subtitle', 'appearance.metaTitle', 'appearance.metaDescription'].includes(target)
   )
@@ -762,7 +792,7 @@ async function commitPublish() {
       )
     } else {
       // A new campaign needs its link first: hand over the address and the QR at once.
-      toast.success('Акция опубликована')
+      justPublished.value = true
       shareDialogOpen.value = true
     }
   } catch (err) {
@@ -1104,7 +1134,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
             @click="runTestSpin"
           >
             <Play class="size-4" aria-hidden="true" />
-            <span>Тестовый розыгрыш</span>
+            <span>{{ invitation || quiz ? 'Проверить выдачу' : 'Тестовый розыгрыш' }}</span>
           </UiButton>
           <UiButton
             v-if="testSpinWonId && screenState === 'result'"
@@ -1227,6 +1257,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
               <CampaignBasics
                 v-model="draft"
                 v-model:expanded="campaignAdvancedOpen"
+                v-model:question="openQuestion"
                 :published="isLiveCampaign"
                 :field-error="fieldError"
               />
@@ -1297,6 +1328,8 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
               </section>
               <CertificateSettings
                 v-model="draft.result"
+                :invite="invitation"
+                :event="!!inviteEvent(draft.appearance)"
                 :sectors="activeSectors"
                 :selected="testSpinWonId || previewPrizeId"
                 :status="screenState === 'result' ? previewResultStatus : undefined"
@@ -1421,6 +1454,7 @@ const statusBadgeInfo = computed(() => formatCampaignStatusRu(serverMeta.value?.
     <!-- Shared Tilda, Link & QR Dialog -->
     <CampaignShareDialog
       v-model:open="shareDialogOpen"
+      :title="justPublished ? 'Акция опубликована' : undefined"
       :campaign-id="campaignId"
       :campaign-name="serverMeta?.live.name ?? draft.name"
       :updated-at-ms="serverMeta?.updatedAtMs"

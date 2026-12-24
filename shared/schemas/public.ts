@@ -1,7 +1,9 @@
 import { botChannels, type GiftChannel, type GiftMethod } from '../domain/gift-delivery'
+import { QUIZ_LIMITS } from '../domain/quiz'
 import { z } from 'zod'
 import type { CampaignStatus, EntitlementEffectiveStatus } from '../constants/domain'
 import type { CampaignFormFieldView, HeaderStyle, WheelRimStyle } from '../constants/presets'
+import type { InviteEvent, QuizQuestion } from './campaign'
 
 const journeyFields = {
   journey: z.uuid().optional(),
@@ -70,6 +72,8 @@ export const attemptSchema = z.object({
   phone: z.string().max(32).optional(),
   pdnConsent: z.literal(true).optional(),
   altchaPayload: z.string().max(4096).optional(),
+  /** «Подбор»: one answer to every question. They choose the gift and are not kept anywhere. */
+  answers: z.array(z.string().max(36)).max(QUIZ_LIMITS.questions.max).optional(),
 })
 export type PrizeSelection = NonNullable<z.infer<typeof publicSpinRequestSchema>['selection']>
 
@@ -156,6 +160,9 @@ export interface EntitlementViewDTO {
   expiresAtMskLabel: string
   originalExpiresAtMskLabel: string
   redeemedAtMskLabel: string | null
+  /** The date and the place this guest was given: later edits of the campaign do not move them. */
+  event?: InviteEvent | null
+  revision?: number
   resultHeadline: string
   resultDescription: string
   resultImagePath: string | null
@@ -188,6 +195,7 @@ export interface PublicCampaignDTO {
   expiresDisplay: string
   showCountdown: boolean
   exhaustedSectorMode: 'MARK_DEPLETED' | 'AUTO_HIDE'
+  event: InviteEvent | null
   themePreset: string
   appearance: {
     mechanic: import('../domain/mechanic').Mechanic
@@ -200,6 +208,7 @@ export interface PublicCampaignDTO {
     allowRespin: boolean
     compareLayouts: boolean
     pageLayout: 'form_first' | 'spin_first'
+    quiz?: QuizQuestion[]
     headline: string
     ctaLabel: string
     showLogo: boolean
@@ -234,5 +243,7 @@ export interface PublicCampaignDTO {
     yandexMetricaId: string
     vkPixelId: string
   }
+  /** The clinic has at least one review page to show after the visit. */
+  reviews: boolean
   altchaEnabled: boolean
 }

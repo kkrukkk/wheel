@@ -4,6 +4,7 @@ import { heldRecoveryCredential } from './recovery'
 import { randomInt } from 'node:crypto'
 import type { LayoutVariant } from './layout-comparison'
 import { PRIZE_HOLD_MS } from '../../shared/constants/domain'
+import { completeAnswers, suitableGift } from '../../shared/domain/quiz'
 import { journeyHash, markJourney } from './journeys'
 import type { HeldPrize, PrizeLanding, PrizeSelection } from '../../shared/schemas/public'
 import type { SqliteClient } from '../db/client'
@@ -13,6 +14,7 @@ import {
   getClinicSettingsRow,
   issuanceWindow,
   parseCampaignConfigs,
+  parseSectorConfigs,
   validActivePrizes,
   type DbCampaignRow,
   type DbSectorRow,
@@ -102,7 +104,11 @@ export function phoneBlocked(db: SqliteClient, c: DbCampaignRow, phone: string, 
       : null
   return !!db
     .prepare(
-      'SELECT 1 FROM leads WHERE canonical_phone=? AND (campaign_id=? OR created_at_ms>=?) LIMIT 1'
+      // A place at an event is not a gift received: it starts no pause for the other campaigns.
+      `SELECT 1 FROM leads l WHERE l.canonical_phone=? AND (l.campaign_id=? OR (l.created_at_ms>=?
+        AND NOT EXISTS (SELECT 1 FROM entitlements e WHERE e.lead_id=l.id
+          AND CASE WHEN json_valid(e.terms_snapshot_json)
+            THEN json_extract(e.terms_snapshot_json,'$.event.date') END IS NOT NULL))) LIMIT 1`
     )
     .get(phone, c.id, since)
 }
@@ -120,6 +126,8 @@ export function holdPrize(
     phone?: string
     journey?: string
     untracked?: boolean
+    /** «Подбор»: the guest's answers. Read once here, never stored and never logged. */
+    answers?: string[]
   },
   nowMs?: number
 ): AttemptResult {
@@ -254,7 +262,19 @@ export function holdPrize(
           message: 'Подарки временно забронированы. Попробуйте через несколько минут.',
         }
       }
-      const chosen = drawSector(candidates)
+      let chosen: DbSectorRow
+      if (appearance.mechanic === 'quiz') {
+        if (!completeAnswers(appearance.quiz, input.answers))
+          return {
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            message: 'Ответьте на все вопросы, чтобы мы подобрали подарок.',
+          }
+        chosen = suitableGift(
+          candidates.map((row) => ({ row, ...parseSectorConfigs(row).rules })),
+          input.answers
+        )!.row
+      } else chosen = drawSector(candidates)
       const landing = generateSafeLandingRatio()
       if (old) {
         db.prepare('DELETE FROM gift_links WHERE hold_hash=?').run(old.token_hash)

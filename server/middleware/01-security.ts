@@ -118,9 +118,11 @@ export default defineEventHandler((event) => {
     nodeEnv: env.NODE_ENV,
   })
 
+  const isGuestPage = pathname.startsWith('/c/') || pathname === '/spasibo'
+
   // Staff SSR can include names, contacts and consent proofs. Campaign SSR depends on the
   // recovery hint cookie. Neither response belongs in a browser or intermediary cache.
-  if (isAdminRoutePath(pathname) || pathname.startsWith('/c/')) {
+  if (isAdminRoutePath(pathname) || isGuestPage) {
     setResponseHeader(event, 'Cache-Control', 'private, no-store')
   }
   if (surface === 'public' && isAdminRoutePath(pathname)) {
@@ -147,8 +149,8 @@ export default defineEventHandler((event) => {
       return sendRedirect(event, '/admin', 302)
     }
 
-    // Public campaign URLs opened on admin host redirect cleanly to the public campaign host
-    if (pathname.startsWith('/c/')) {
+    // Guest pages opened on the admin host redirect cleanly to the public one
+    if (isGuestPage) {
       return sendRedirect(event, `${publicOrigin}${requestPathname}${search}`, 302)
     }
 

@@ -66,6 +66,7 @@ const CHANNELS = {
     ['telegram', 3],
     ['vk_post', 2],
     ['yandex_direct', 2],
+    ['friend', 1],
   ],
   'first-visit': [
     ['qr_clinic', 6],
@@ -75,6 +76,18 @@ const CHANNELS = {
   'evening-glow': [
     ['telegram', 3],
     ['direct', 1],
+  ],
+  'new-year-evening': [
+    ['telegram', 4],
+    ['qr_clinic', 3],
+    ['friend', 2],
+    ['direct', 1],
+  ],
+  'gift-finder': [
+    ['telegram', 4],
+    ['vk_post', 3],
+    ['yandex_direct', 2],
+    ['direct', 2],
   ],
   'morpheus-autumn': [
     ['tilda_banner', 3],
@@ -155,6 +168,10 @@ async function draw(slug, device, body, respin = false) {
       body: {
         ...common,
         action: 'draw',
+        // «Подбор»: an answer to every question, as a guest would give them.
+        answers: campaign.appearance.quiz?.map(
+          ({ answers }) => answers[Math.floor(Math.random() * answers.length)].id
+        ),
         ...(withPhone ? { phone: body.phone, pdnConsent: true } : {}),
       },
     })
@@ -217,6 +234,8 @@ const plan = [
   { slug: 'bellarti-winter', opens: 46, spins: 14, bookings: 4 },
   { slug: 'first-visit', opens: 24, spins: 7, bookings: 2 },
   { slug: 'evening-glow', opens: 15, spins: 0, bookings: 0 },
+  { slug: 'new-year-evening', opens: 19, spins: 9, bookings: 0 },
+  { slug: 'gift-finder', opens: 22, spins: 11, bookings: 4 },
   { slug: 'morpheus-autumn', opens: 31, spins: 0, bookings: 0 },
 ]
 

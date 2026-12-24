@@ -19,6 +19,13 @@ const EDITOR_FIELDS: Record<string, { tab: ValidationTab; label: string }> = {
   validityRelativeDays: { tab: 'campaign', label: 'Сколько дней действует' },
   redemptionHardCutoffDate: { tab: 'campaign', label: 'Крайняя дата погашения' },
   cooldownDays: { tab: 'campaign', label: 'Пауза между акциями' },
+  'appearance.event.date': { tab: 'campaign', label: 'Дата мероприятия' },
+  'appearance.event.time': { tab: 'campaign', label: 'Начало' },
+  'appearance.event.place': { tab: 'campaign', label: 'Место' },
+  'appearance.quiz': { tab: 'campaign', label: 'Вопросы' },
+  'appearance.quiz.text': { tab: 'campaign', label: 'Текст вопроса' },
+  'appearance.quiz.answers': { tab: 'campaign', label: 'Ответы' },
+  'appearance.quiz.answers.label': { tab: 'campaign', label: 'Ответ' },
   'appearance.metaTitle': { tab: 'appearance', label: 'Заголовок при отправке ссылки' },
   'appearance.metaDescription': { tab: 'appearance', label: 'Описание при отправке ссылки' },
   'appearance.headline': { tab: 'campaign', label: 'Заголовок страницы' },
@@ -72,6 +79,7 @@ interface EditorFieldRef {
   label: string
   sectorIndex?: number
   formFieldIndex?: number
+  questionIndex?: number
 }
 
 /** The constructor field a payload path points at, or null for paths staff never edit. */
@@ -87,11 +95,23 @@ function describeEditorPath(path: ReadonlyArray<PropertyKey>): EditorFieldRef | 
     path[0] === 'form' && path[1] === 'fields' && typeof path[2] === 'number'
       ? (path[2] as number)
       : undefined
+  const questionIndex =
+    path[1] === 'quiz' && typeof path[2] === 'number' ? (path[2] as number) : undefined
   const target =
-    formFieldIndex === undefined
-      ? field
-      : `form.fields.${formFieldIndex}.${keys.slice(2).join('.')}`
-  return { field, target, tab: meta.tab, label: meta.label, sectorIndex, formFieldIndex }
+    questionIndex !== undefined
+      ? path.join('.')
+      : formFieldIndex === undefined
+        ? field
+        : `form.fields.${formFieldIndex}.${keys.slice(2).join('.')}`
+  return {
+    field,
+    target,
+    tab: meta.tab,
+    label: meta.label,
+    sectorIndex,
+    formFieldIndex,
+    questionIndex,
+  }
 }
 
 /** «Подарки → подарок 2 → Надпись на колесе»: the way to the field from the tab bar. */
@@ -101,6 +121,7 @@ function editorFieldPath(ref: EditorFieldRef, sectorName?: string) {
     parts.push(sectorName?.trim() ? `«${sectorName.trim()}»` : `подарок ${ref.sectorIndex + 1}`)
   }
   if (ref.formFieldIndex !== undefined) parts.push(`поле анкеты ${ref.formFieldIndex + 1}`)
+  if (ref.questionIndex !== undefined) parts.push(`вопрос ${ref.questionIndex + 1}`)
   if (ref.field !== 'sectors') parts.push(ref.label)
   return parts
 }
@@ -160,6 +181,8 @@ export function lowerFirst(text: string): string {
   return /^[А-ЯЁ][а-яё]/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text
 }
 
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 /** A problem the constructor can open: its field when it has one, otherwise its tab. */
 export interface EditorIssue {
   code: string
@@ -196,7 +219,7 @@ export function editorIssueAt(
     code,
     tab: ref?.tab ?? tab,
     text,
-    place: parts.slice(1).join(' · ') || parts[0]!,
+    place: upperFirst(parts.slice(1).join(' · ')) || parts[0]!,
     summary: `${parts.join(' → ')}: ${lowerFirst(text)}`,
     target: ref?.target,
     sectorIndex: ref?.sectorIndex,
@@ -236,7 +259,7 @@ export function editorIssueFromValidation(issue: ValidationIssue, sectorNameOf?:
     } else if (keys[0] === 'form' && issue.formFieldIndex !== undefined) {
       path = ['form', 'fields', issue.formFieldIndex, ...keys.slice(2)]
     } else {
-      path = keys
+      path = parseEditorPath(issue.field)
     }
   }
   return editorIssueAt(

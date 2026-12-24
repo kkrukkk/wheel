@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UiDisclosureToggle from '~/components/ui/UiDisclosureToggle.vue'
-import { ArrowRight, ChevronDown, Send } from '@lucide/vue'
+import { ArrowRight, ArrowUpRight, ChevronDown, Send } from '@lucide/vue'
 import AdminShell from '~/components/admin/AdminShell.vue'
 import UiBadge from '~/components/ui/UiBadge.vue'
 import UiButton from '~/components/ui/UiButton.vue'
@@ -15,6 +15,7 @@ import { useToast } from '~/composables/useToast'
 import StaffSettings from '~/components/admin/settings/StaffSettings.vue'
 import AuditLog from '~/components/admin/settings/AuditLog.vue'
 import PrivacySettings from '~/components/admin/settings/PrivacySettings.vue'
+import { REVIEW_PLATFORMS, type ReviewLinks } from '~~/shared/domain/after-visit'
 import { formatLeadWonTelegramText, normalizeTelegramChatIds } from '~~/shared/domain/telegram'
 import { updateClinicSettingsSchema } from '~~/shared/schemas/admin'
 
@@ -31,6 +32,7 @@ interface ClinicSettingsDTO {
   defaultSqnsBookingUrl: string
   clinicIpAllowlist: string
   dataRetentionDays: number
+  reviewLinks: ReviewLinks
 }
 
 definePageMeta({
@@ -43,7 +45,7 @@ useSeoMeta({
 })
 
 const toast = useToast()
-const { adminOrigin } = useStaffAuth()
+const { adminOrigin, publicOrigin } = useStaffAuth()
 const activeTab = ref<'integrations' | 'staff' | 'audit' | 'privacy'>('integrations')
 const securityAdvancedOpen = ref(false)
 const chatSettingsOpen = ref(false)
@@ -73,6 +75,7 @@ const form = reactive({
   vkPixelId: '',
   defaultSqnsBookingUrl: '',
   clinicIpAllowlist: '',
+  reviewLinks: { yandex: '', twoGis: '', prodoctorov: '' },
 })
 const retentionDays = ref(365)
 const revision = ref(0)
@@ -113,6 +116,7 @@ watch(
     form.vkPixelId = s.vkPixelId
     form.defaultSqnsBookingUrl = s.defaultSqnsBookingUrl
     form.clinicIpAllowlist = s.clinicIpAllowlist
+    Object.assign(form.reviewLinks, s.reviewLinks)
     retentionDays.value = s.dataRetentionDays
   },
   { immediate: true }
@@ -142,6 +146,7 @@ async function saveSettings() {
       vkPixelId: form.vkPixelId.trim(),
       defaultSqnsBookingUrl: form.defaultSqnsBookingUrl.trim(),
       clinicIpAllowlist: form.clinicIpAllowlist.trim(),
+      reviewLinks: form.reviewLinks,
     })
     if (!input.success) {
       const field = input.error.issues[0]?.path[0]
@@ -455,6 +460,37 @@ const showTildaMockup = import.meta.dev
                 }})
               </p>
             </div>
+          </div>
+        </div>
+        <div class="ui-panel">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 class="text-body font-semibold text-ink">Отзывы после визита</h2>
+            <a
+              :href="publicOrigin + '/spasibo'"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex min-h-11 items-center gap-1 rounded-control text-label font-medium text-accent dense:min-h-0 hover:underline"
+            >
+              Страница для гостя
+              <ArrowUpRight aria-hidden="true" class="size-4" />
+            </a>
+          </div>
+          <p class="mt-1 text-label text-pretty text-ink-secondary">
+            Ссылки увидят все гости после погашения подарка. Скидка или бонус за отзыв нарушает
+            правила этих площадок.
+          </p>
+          <div class="mt-4 space-y-3">
+            <UiInput
+              v-for="place in REVIEW_PLATFORMS"
+              :key="place.key"
+              v-model="form.reviewLinks[place.key]"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              :spellcheck="false"
+              :label="place.label"
+              :placeholder="place.example"
+            />
           </div>
         </div>
       </div>

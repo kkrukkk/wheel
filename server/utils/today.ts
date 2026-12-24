@@ -45,6 +45,8 @@ export function readToday(sqlite: SqliteClient, nowMs = Date.now()): TodayReport
          WHERE l.erased_at_ms IS NULL AND l.canonical_phone IS NOT NULL
            AND l.follow_up_status IN ('NEW','CONTACTED')
            AND e.status = 'ISSUED' AND e.expires_at_ms >= @nowMs
+           -- A guest of an evening has nothing to book: she comes on its day.
+           AND json_extract(e.terms_snapshot_json,'$.event') IS NULL
        )
        SELECT *, count(*) OVER () total FROM open WHERE reason IS NOT NULL
        ORDER BY CASE reason WHEN 'fresh' THEN 0 WHEN 'expiring' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END,

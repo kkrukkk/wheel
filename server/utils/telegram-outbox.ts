@@ -91,7 +91,7 @@ export function formatExhaustedTelegramText(params: {
     'Подарки акции закончились',
     '',
     `Акция: ${params.campaignName}`,
-    'Новые прокрутки остановлены до пополнения лимитов.',
+    'Гости увидят, что подарков больше нет, пока вы не пополните лимиты.',
     '',
     `Управление акцией: ${base}/admin/campaigns/${params.campaignId}/edit`,
   ].join('\n')

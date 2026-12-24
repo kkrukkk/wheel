@@ -142,7 +142,8 @@ export function useParticipation(
   async function attempt(
     action: 'draw' | 'respin' | 'restore',
     phone?: string,
-    companyWebsite?: string
+    companyWebsite?: string,
+    answers?: string[]
   ) {
     const altchaPayload = action === 'draw' ? await solveOptionalAltcha() : undefined
     const send = () =>
@@ -156,6 +157,7 @@ export function useParticipation(
           companyWebsite,
           pdnConsent: phone ? true : undefined,
           altchaPayload,
+          answers,
           ...journey.identifiers(),
         },
       })

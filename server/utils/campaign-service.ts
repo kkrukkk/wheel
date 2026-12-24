@@ -14,7 +14,9 @@ import {
   mskDateStartMs,
   parseRuOrIsoDateToYmd,
 } from '../../shared/domain/msk'
+import { inviteEvent } from '../../shared/domain/invite'
 import {
+  appearanceConfigSchema,
   campaignEditorPayloadSchema,
   sectorBenefit,
   type CampaignEditorPayload,
@@ -129,6 +131,23 @@ export function readPublishedConfiguration(
   return reconcileIssuedSectors(next, current.live)
 }
 
+/** What a ticket of one edition invites to: the live campaign, or the version it replaced. */
+export function publishedEvent(sqlite: SqliteClient, campaign: DbCampaignRow, revision: number) {
+  const saved =
+    revision === campaign.offer_revision
+      ? campaign.appearance_config_json
+      : (sqlite
+          .prepare(
+            `SELECT json_extract(payload_json,'$.appearance') FROM campaign_versions
+             WHERE campaign_id=? AND revision=?`
+          )
+          .pluck()
+          .get(campaign.id, revision) as string | undefined)
+  const { success, data } = appearanceConfigSchema.safeParse(safeJsonParse(saved, null))
+  const event = success && inviteEvent(data)
+  return event ? { event, revision, title: data.headline } : null
+}
+
 function saveSnapshot(
   sqlite: SqliteClient,
   campaignId: string,
@@ -165,6 +184,7 @@ export function buildSectorDbValues(sec: SectorEditorInput) {
     minCheckRub: sec.minCheckRub ?? null,
     stackableWithOtherPromos: false,
     stackableWithLoyaltyBonuses: false,
+    quizAnswers: sec.quizAnswers,
   }
   const resultOverride =
     sec.resultHeadlineOverride ||

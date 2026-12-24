@@ -34,13 +34,7 @@ function syncAccess(db, source) {
 }
 
 function syncSettings(db, source, now) {
-  const settings = source
-    .prepare(
-      `SELECT clinic_ip_allowlist, data_retention_days, telegram_enabled,
-    telegram_chat_ids_json, yandex_metrica_id, vk_pixel_id, default_sqns_booking_url
-    FROM clinic_settings WHERE id=1`
-    )
-    .get()
+  const settings = source.prepare('SELECT * FROM clinic_settings WHERE id=1').get()
   if (
     !settings ||
     !Number.isSafeInteger(settings.data_retention_days) ||
@@ -53,8 +47,11 @@ function syncSettings(db, source, now) {
     telegram_chat_ids_json=@telegram_chat_ids_json,
     last_telegram_test_status=NULL, last_telegram_test_at_ms=NULL,
     yandex_metrica_id=@yandex_metrica_id,vk_pixel_id=@vk_pixel_id,
-    default_sqns_booking_url=@default_sqns_booking_url,updated_at_ms=@now WHERE id=1`
-  ).run({ ...settings, now })
+    default_sqns_booking_url=@default_sqns_booking_url,
+    review_links_json=coalesce(@review_links_json,review_links_json),
+    updated_at_ms=@now WHERE id=1`
+    // The latest database may still be on the release before this column.
+  ).run({ review_links_json: null, ...settings, now })
 }
 
 function suppressStaleReminders(db, source, now) {

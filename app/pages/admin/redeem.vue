@@ -19,6 +19,7 @@ import UiSkeleton from '~/components/ui/UiSkeleton.vue'
 import { extractApiErrorMessage, useStaffAuth } from '~/composables/useStaffAuth'
 import { useToast } from '~/composables/useToast'
 import type { RedeemLookupItem, RedeemLookupResponse } from '~/utils/redeem'
+import { afterVisitPath } from '~~/shared/domain/after-visit'
 import { extractLookupPhoneDigits } from '~~/shared/domain/phone'
 import { parseRedeemQuery } from '~~/shared/domain/redeem-lookup'
 import { pluralRu, typo } from '~~/shared/domain/typography'
@@ -45,7 +46,7 @@ useSeoMeta({
   title: 'Проверка и погашение — Re’Me Clinic',
 })
 
-const { isAdmin } = useStaffAuth()
+const { isAdmin, publicOrigin } = useStaffAuth()
 const toast = useToast()
 
 const searchInput = ref<InstanceType<typeof UiInput> | null>(null)
@@ -299,7 +300,11 @@ async function redeemCertificate(item: RedeemLookupItem, note: string): Promise<
       { method: 'POST', body: { note } }
     )
     markRedeemedLocally(item.entitlementId, done)
-    if (cardGone()) toast.success('Сертификат погашен', `${item.code} · ${item.customerName}`)
+    if (cardGone())
+      toast.success(
+        item.event ? 'Приход отмечен' : 'Сертификат погашен',
+        `${item.code} · ${item.customerName}`
+      )
     void refreshShift()
     return null
   } catch (err) {
@@ -584,6 +589,9 @@ onBeforeUnmount(cancelLookup)
           :item="match"
           :stale="stale"
           :show-lead-link="isAdmin"
+          :after-visit-url="
+            result?.reviews ? publicOrigin + afterVisitPath(match.campaignSlug) : undefined
+          "
           :redeem="redeemCertificate"
         />
         <UiButton

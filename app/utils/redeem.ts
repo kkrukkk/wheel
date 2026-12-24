@@ -1,5 +1,6 @@
 import type { EntitlementEffectiveStatus } from '~~/shared/constants/domain'
 import type { CertificateConditions } from '~~/shared/domain/lead-detail'
+import type { InviteEvent } from '~~/shared/schemas/campaign'
 
 /** One certificate as `/api/admin/redeem/lookup` returns it. */
 export interface RedeemLookupItem extends CertificateConditions {
@@ -13,6 +14,8 @@ export interface RedeemLookupItem extends CertificateConditions {
   phoneFormatted: string
   prizeNominal: string
   prizeTitle: string
+  /** The guest comes to an event: the desk marks her arrival. */
+  event: InviteEvent | null
   code: string
   codeMode: 'AUTO_GENERATED' | 'STATIC'
   status: EntitlementEffectiveStatus
@@ -41,4 +44,6 @@ export interface RedeemLookupResponse {
   /** More certificates match than the list shows. */
   truncated?: boolean
   matches: RedeemLookupItem[]
+  /** The clinic has review pages: a used certificate offers the QR. */
+  reviews: boolean
 }

@@ -592,7 +592,7 @@ defineExpose({
             : 'Проверяем участие…'
           : localSpinning
             ? drawingLabel
-            : claim
+            : claim && campaign.mechanic !== 'invite'
               ? 'Получить сертификат'
               : typo(campaign.ctaLabel)
       }}</span>

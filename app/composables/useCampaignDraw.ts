@@ -42,7 +42,8 @@ interface DrawOptions {
   attempt?: (
     action: 'draw' | 'restore' | 'respin',
     phone?: string,
-    companyWebsite?: string
+    companyWebsite?: string,
+    answers?: string[]
   ) => Promise<HeldPrize | null>
   onSubmitSpin?: (payload: SpinSubmitPayload) => Promise<SpinSubmitResult>
   checkResult?: () => Promise<boolean>
@@ -75,6 +76,11 @@ export function useCampaignDraw(
   const wheelRegion = ref<HTMLElement | null>(null)
   const contactForm = ref<InstanceType<typeof CampaignContactForm> | null>(null)
 
+  /** The gift is known from the start: there is nothing to draw, to hold or to animate. */
+  const invite = computed(() => props.campaign.mechanic === 'invite')
+  /** The answers choose the gift. They live on this page only, until it is reserved. */
+  const quiz = computed(() => props.campaign.mechanic === 'quiz')
+  const answers = ref<string[]>([])
   const wheelFirst = computed(() => props.campaign.pageLayout === 'spin_first')
   const held = shallowRef<HeldPrize | null>(null)
   const choiceOpen = ref(false)
@@ -135,6 +141,7 @@ export function useCampaignDraw(
   /** A spin_first page opens on the wheel only in a compact container; wide pages show the form. */
   function wheelOpensPage() {
     const root = rootRef.value
+    if (quiz.value) return true
     if (!wheelFirst.value || !root) return false
     if (props.campaign.giftMethod && props.campaign.giftMethod !== 'phone') return true
     // The editor scales the finished layout. Container queries use its unscaled width.
@@ -146,7 +153,8 @@ export function useCampaignDraw(
   /** How the ticket got on the screen: from the draw, by a claim in place, or by a recovery. */
   const arrival = ref<'draw' | 'claim'>()
   function markClaim() {
-    arrival.value = offer.value && !comparing.value ? 'claim' : 'draw'
+    const inPlace = invite.value || (offer.value && !comparing.value)
+    arrival.value = inPlace ? 'claim' : 'draw'
   }
   let landingTimer: number | undefined
 
@@ -158,6 +166,7 @@ export function useCampaignDraw(
     selectedId.value = undefined
     held.value = null
     choiceOpen.value = false
+    answers.value = []
   }
 
   function cancelReveal() {
@@ -172,7 +181,9 @@ export function useCampaignDraw(
 
   function changedOffer() {
     cancelReveal()
-    formError.value = 'Условия акции изменились. Проверьте их и подтвердите согласие заново.'
+    formError.value = quiz.value
+      ? 'Условия акции изменились. Ответьте на вопросы ещё раз.'
+      : 'Условия акции изменились. Проверьте их и подтвердите согласие заново.'
   }
 
   watch(
@@ -201,11 +212,15 @@ export function useCampaignDraw(
     formError.value =
       checked === false
         ? 'Время брони вышло. Не удалось проверить выдачу. Обновите страницу, когда появится связь.'
-        : 'Время брони вышло. Подарок вернулся в розыгрыш. Можно сыграть снова.'
+        : quiz.value
+          ? 'Время брони вышло. Ответьте ещё раз, и мы подберём подарок заново.'
+          : 'Время брони вышло. Подарок вернулся в розыгрыш. Можно сыграть снова.'
     // On a compact page the claim form folds away again: keep focus on the way back in.
     if (typing && wheelOpensPage())
       void nextTick(() =>
-        rootRef.value?.querySelector<HTMLElement>('.campaign-first-action button')?.focus()
+        rootRef.value
+          ?.querySelector<HTMLElement>('.campaign-first-action button, .quiz-answer')
+          ?.focus()
       )
   }
 
@@ -321,10 +336,16 @@ export function useCampaignDraw(
   // The toolbar is a direct result preview. The campaign's own controls instead rehearse
   // the guest journey, using the same choice and landing as the public page.
   function runPreviewTestSpin() {
-    if (props.mode !== 'preview' || isLocked.value || (!wheelStageRef.value && !giftStageRef.value))
-      return
+    const stage = wheelStageRef.value ?? giftStageRef.value
+    const drawn = !invite.value && !quiz.value
+    if (props.mode !== 'preview' || isLocked.value || (!stage && drawn)) return
     const prize = props.previewDraw?.simulatePrize(props.campaign)
     if (!prize) return
+    if (invite.value) {
+      markClaim()
+      emit('spinComplete', { sectorId: prize.winningSectorId })
+      return
+    }
     resetOffer()
     animatePrize(prize, () => emit('spinComplete', { sectorId: prize.winningSectorId }))
   }
@@ -437,6 +458,16 @@ export function useCampaignDraw(
     prize: Pick<HeldPrize, 'winningSectorId' | 'landingOffsetRatio'>,
     finish: () => void
   ) {
+    if (quiz.value) {
+      // Nothing to spin or to open: the questions step back and the ticket takes their place.
+      phase.value = 'spinning'
+      landThenReveal(prize.winningSectorId, () => {
+        phase.value = 'ready'
+        if (props.mode === 'standalone') emit('metric', 'wheel_landed')
+        finish()
+      })
+      return
+    }
     const index = visibleSectors.value.findIndex((s) => s.id === prize.winningSectorId)
     const wheel = wheelStageRef.value ?? giftStageRef.value
     if (index < 0 || !wheel) {
@@ -490,8 +521,17 @@ export function useCampaignDraw(
     const revision = props.campaign.revision
     try {
       const prize = preview
-        ? props.previewDraw?.simulatePrize(props.campaign, action === 'respin' ? held.value : null)
-        : await props.attempt?.(action, contact?.phone, contact?.companyWebsite)
+        ? props.previewDraw?.simulatePrize(
+            props.campaign,
+            action === 'respin' ? held.value : null,
+            answers.value
+          )
+        : await props.attempt?.(
+            action,
+            contact?.phone,
+            contact?.companyWebsite,
+            quiz.value ? answers.value : undefined
+          )
       // Reduced motion can immediately start a separate claim request in animatePrize.
       phase.value = 'ready'
       if (
@@ -524,6 +564,13 @@ export function useCampaignDraw(
       wheelStageRef.value?.relax()
       if (!disposed && props.screenState === 'wheel') showFailure(participationFailure(error))
     }
+  }
+  /** An earlier answer may be changed on the way back: what followed it is asked again. */
+  function answerQuiz(index: number, id: string) {
+    if (isLocked.value) return
+    formError.value = null
+    answers.value = [...answers.value.slice(0, index), id]
+    if (answers.value.length === props.campaign.quiz?.length) void reserve('draw')
   }
   async function handleFormSubmit(payload: SpinSubmitPayload) {
     if (isLocked.value || props.mode !== 'standalone' || !props.onSubmitSpin) return
@@ -558,7 +605,7 @@ export function useCampaignDraw(
         announcement.value = `Ваш подарок — ${result.entitlement.fullTitle}`
         emit('spinComplete', { sectorId: result.winningSectorId, entitlement: result.entitlement })
       }
-      if (requested || result.replayed) {
+      if (requested || result.replayed || invite.value) {
         markClaim()
         finish()
       } else animatePrize(result, finish)
@@ -605,6 +652,9 @@ export function useCampaignDraw(
     submitPreview,
     reserve,
     acceptGift,
+    quiz,
+    answers,
+    answerQuiz,
     handleFormSubmit,
     showFailure,
   }

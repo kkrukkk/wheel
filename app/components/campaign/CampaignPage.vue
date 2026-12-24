@@ -5,6 +5,7 @@ import CampaignBrand from './CampaignBrand.vue'
 import CampaignConditions from './CampaignConditions.vue'
 import CampaignContactForm from './CampaignContactForm.vue'
 import CampaignMessage from './CampaignMessage.vue'
+import CampaignQuiz from './CampaignQuiz.vue'
 import CertificateCard from './CertificateCard.vue'
 import GiftFace from './GiftFace.vue'
 import GiftRibbon from './GiftRibbon.vue'
@@ -45,7 +46,8 @@ const props = withDefaults(
     attempt?: (
       action: 'draw' | 'restore' | 'respin',
       phone?: string,
-      companyWebsite?: string
+      companyWebsite?: string,
+      answers?: string[]
     ) => Promise<HeldPrize | null>
     checkResult?: () => Promise<boolean>
     giftLink?: (channel: BotChannel, prize: HeldPrize) => Promise<string>
@@ -124,21 +126,29 @@ const {
   submitPreview,
   reserve,
   acceptGift,
+  quiz,
+  answers,
+  answerQuiz,
   handleFormSubmit,
   showFailure,
 } = useCampaignDraw(props, contactOpen, emit)
 
 const onWheel = computed(() => props.campaign.mechanic === 'wheel')
+/** Nothing to draw: the page is the ticket from the start, and only its stub changes. */
+const invite = computed(() => props.campaign.mechanic === 'invite')
 const secondAttempt = computed(() => localSpinning.value && !!held.value)
-/** What the page is about: the draw, two gifts side by side, or one gift on its ticket. */
+/** What the page is about: the draw or the questions, two gifts to compare, one on its ticket. */
 const step = computed(() => {
   if (comparing.value) return 'compare'
-  if (!offer.value) return 'draw'
+  if (!offer.value && !invite.value) return quiz.value ? 'ask' : 'draw'
   return 'ticket'
 })
-const gift = computed(() =>
-  step.value === 'ticket' || (secondAttempt.value && onWheel.value) ? heldSector.value : undefined
-)
+const gift = computed(() => {
+  if (invite.value) return visibleSectors.value[0]
+  return step.value === 'ticket' || (secondAttempt.value && onWheel.value)
+    ? heldSector.value
+    : undefined
+})
 
 const drawingLabel = computed(() => {
   if (landedSectorId.value) return 'Ваш подарок!'
@@ -178,6 +188,8 @@ const respinLabel = computed(
       wheel: 'Крутить ещё раз',
       envelope: 'Открыть второй конверт',
       scratch: 'Взять ещё одну карту',
+      quiz: '',
+      invite: '',
     })[props.campaign.mechanic]
 )
 const showCountdown = computed(
@@ -220,6 +232,7 @@ const heading = computed(() => {
 })
 const message = computed(() => {
   const { campaign } = props
+  const event = !!campaign.event
   switch (props.screenState) {
     case 'prestart':
       return {
@@ -236,17 +249,27 @@ const message = computed(() => {
       }
     case 'exhausted':
       return {
-        title: 'Все подарки разобрали',
-        description: 'Выданные сертификаты продолжают действовать до указанной на них даты.',
+        title: event ? 'Места закончились' : 'Все подарки разобрали',
+        description: event
+          ? 'Если приглашение уже у вас, ждём вас.'
+          : 'Выданные сертификаты продолжают действовать до указанной на них даты.',
       }
     case 'ended':
       return {
-        title: campaign.customEndedHeadline || 'Акция завершена',
+        title: campaign.customEndedHeadline || (event ? 'Запись закрыта' : 'Акция завершена'),
         description:
           campaign.customEndedDescription ||
-          'Если вы получили сертификат, им можно воспользоваться до указанной на нём даты.',
+          (event
+            ? 'Если вы получили приглашение, дата и место указаны на нём.'
+            : 'Если вы получили сертификат, им можно воспользоваться до указанной на нём даты.'),
       }
     case 'already-participated':
+      if (event)
+        return {
+          title: 'Вы уже в списке',
+          description:
+            'По этому номеру приглашение уже получили. На входе назовите номер администратору.',
+        }
       return {
         title: 'Повторное участие недоступно',
         description: botMode.value
@@ -307,7 +330,15 @@ defineExpose({
       aria-busy="true"
       aria-label="Загрузка акции"
     >
-      <div v-if="loadingVariant === 'result'" class="ticket-layout">
+      <div v-if="loadingVariant === 'result' || invite || quiz" class="ticket-layout">
+        <p
+          v-if="invite || (quiz && loadingVariant !== 'result')"
+          aria-hidden="true"
+          class="reme-display campaign-headline ticket-title"
+          :class="{ 'campaign-headline--long': isLongHeadline }"
+        >
+          {{ typo(campaign.headline) }}
+        </p>
         <div class="campaign-ticket">
           <div class="gift-face campaign-paper">
             <UiSkeleton height-class="h-5" width-class="w-40" />
@@ -402,8 +433,10 @@ defineExpose({
         :entitlement="entitlement"
         :entitlement-status="resultStatus"
         :cookies-blocked="cookiesBlocked"
+        :embedded="embedded"
         :arrival="arrival"
         :heading-tag="headingTag"
+        :page-title="invite ? campaign.headline : undefined"
         @metric="emit('metric', $event)"
         @sqns-click="emit('sqnsClick')"
       />
@@ -424,8 +457,9 @@ defineExpose({
         :style="stageLeaving ? { '--leave': stageExitMs + 'ms' } : undefined"
         :data-stage="campaign.mechanic"
         :class="[
-          { compare: 'choice-layout', ticket: 'ticket-layout' }[step as string] ??
-            'campaign-participation',
+          { compare: 'choice-layout', ticket: 'ticket-layout', ask: 'ticket-layout' }[
+            step as string
+          ] ?? 'campaign-participation',
           {
             'campaign-leaving': stageLeaving,
             'opening-envelope': unsealing,
@@ -436,7 +470,28 @@ defineExpose({
           },
         ]"
       >
+        <component
+          :is="headingTag"
+          v-if="invite || step === 'ask'"
+          tabindex="-1"
+          class="reme-display campaign-headline ticket-title"
+          :class="{ 'campaign-headline--long': isLongHeadline }"
+        >
+          {{ typo(campaign.headline) }}
+        </component>
+        <CampaignQuiz
+          v-if="step === 'ask' && campaign.quiz"
+          :key="`${campaign.revision}-${campaign.quiz.length}`"
+          :questions="campaign.quiz"
+          :answers="answers"
+          :heading-tag="headingTag === 'h1' ? 'h2' : 'h3'"
+          :hint="introHint"
+          :busy="isLocked"
+          :error="formError"
+          @answer="answerQuiz"
+        />
         <section
+          v-else
           data-contact-form
           :class="
             { compare: 'prize-comparison', ticket: 'campaign-ticket ticket-tied' }[
@@ -451,10 +506,21 @@ defineExpose({
             v-if="gift"
             :paper="step === 'ticket'"
             :prize="gift"
-            :heading-tag="headingTag"
-            :title="secondAttempt ? 'Первый подарок сохранён' : 'Ваш подарок'"
+            :event="campaign.event"
+            :heading-tag="invite ? (headingTag === 'h1' ? 'h2' : 'h3') : headingTag"
+            :title="
+              invite
+                ? gift.resultHeadlineOverride || campaign.resultHeadline
+                : secondAttempt
+                  ? 'Первый подарок сохранён'
+                  : quiz
+                    ? 'Подобрали для вас'
+                    : 'Ваш подарок'
+            "
             :next-title="
-              step === 'ticket' ? gift.resultHeadlineOverride || campaign.resultHeadline : undefined
+              step === 'ticket' && !invite
+                ? gift.resultHeadlineOverride || campaign.resultHeadline
+                : undefined
             "
           />
           <component
@@ -561,7 +627,7 @@ defineExpose({
               :local-spinning="localSpinning"
               :drawing-label="drawingLabel"
               :preview="mode === 'preview'"
-              :claim="!!held || (wheelFirst && !intro)"
+              :claim="invite || !!held || (wheelFirst && !intro)"
               :form-error="formError"
               @link-failure="showFailure"
               @clear-error="formError = null"
@@ -577,6 +643,7 @@ defineExpose({
         </section>
 
         <section
+          v-if="!invite && !quiz"
           v-show="step === 'draw'"
           class="campaign-wheel"
           :aria-label="onWheel ? 'Колесо подарков' : mechanicLabels[campaign.mechanic]"
@@ -599,7 +666,7 @@ defineExpose({
               :landed-sector-id="landedSectorId || (!isLocked && held?.winningSectorId) || null"
             />
             <GiftReveal
-              v-else-if="campaign.mechanic !== 'wheel'"
+              v-else-if="campaign.mechanic === 'envelope' || campaign.mechanic === 'scratch'"
               ref="giftStageRef"
               :mechanic="campaign.mechanic"
               :sectors="visibleSectors"

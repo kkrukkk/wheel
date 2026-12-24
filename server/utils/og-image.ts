@@ -7,12 +7,14 @@ import {
   HOLIDAY_LOGO,
   MANAGED_UPLOAD_PATH,
 } from '../../shared/constants/campaign-art'
-import { formatRuNumber, getPresetById } from '../../shared/constants/presets'
+import { formatRuNumber, getPresetById, type CampaignPalette } from '../../shared/constants/presets'
 import { MONOGRAM_PATH, WORDMARK_PATH } from '../../shared/constants/reme-wordmark'
+import { BOW } from '../../shared/domain/gift-bow'
+import { eventDayLabel, inviteEvent } from '../../shared/domain/invite'
 import { mechanicCopy } from '../../shared/domain/mechanic'
 import { SCRATCH_FIELDS, SCRATCH_SIGNS, scratchFoil } from '../../shared/domain/scratch'
 import { typo } from '../../shared/domain/typography'
-import { pickAccessibleInk } from '../../shared/domain/wcag'
+import { mixHex, pickAccessibleInk } from '../../shared/domain/wcag'
 import {
   buildSlicePath,
   FEATURED_SECTOR,
@@ -25,7 +27,7 @@ import {
   wheelMetal,
 } from '../../shared/domain/wheel'
 import { rimDetails } from '../../shared/domain/wheel-rim'
-import type { LinkCover } from '../../shared/schemas/campaign'
+import type { LinkCover, QuizQuestion } from '../../shared/schemas/campaign'
 import { getAppEnv } from './env'
 
 const OG_FONT = "'DejaVu Sans', 'Liberation Sans', 'Segoe UI', Arial, sans-serif"
@@ -131,11 +133,16 @@ function renderText(
     .toBuffer({ resolveWithObject: true })
 }
 
-/** The headline in the brand's letters, as large as four lines in the left column allow. */
-function headlineLines(text: string, available: number, height: number) {
+/** Words in the brand's letters, as large as the lines in this space allow. */
+function headlineLines(
+  text: string,
+  available: number,
+  height: number,
+  [largest, smallest]: readonly [number, number] = [72, 30]
+) {
   const words = typo(text.replace(/\s+/g, ' ').trim()).split(' ')
   if (!known(words.join(' '))) return
-  for (let size = 72; size >= 30; size -= 2) {
+  for (let size = largest; size >= smallest; size -= 2) {
     const lines: string[] = []
     for (const word of words) {
       const line = lines.length ? lines.at(-1) + ' ' + word : word
@@ -148,12 +155,12 @@ function headlineLines(text: string, available: number, height: number) {
   }
 }
 
-function computeOfferSummary(
-  sectors: LinkCover['sectors'],
-  isGuaranteedPrize: boolean,
-  subtitle: string
-): string {
-  if (subtitle.trim()) return subtitle.trim()
+function computeOfferSummary({ appearance, sectors, isGuaranteedPrize }: LinkCover): string {
+  if (appearance.subtitle.trim()) return appearance.subtitle.trim()
+  if (appearance.mechanic === 'invite') {
+    const event = inviteEvent(appearance)
+    return event ? eventDayLabel(event) : sectors[0]!.fullTitle || 'Подарок к визиту в Re’Me Clinic'
+  }
   let ceiling = 0
   for (const sector of sectors) {
     if (sector.isDepleted) continue
@@ -290,6 +297,58 @@ function scratchCard(color: string, paper: string, line: string) {
   </g>`
 }
 
+/** The ticket of the page: the gift by its name, the ribbon and the stub where the phone goes. */
+function ticket(label: string, palette: CampaignPalette) {
+  const { paper, paperInk, deep, deepCta, bow, seal } = palette
+  const size = Math.min(84, 312 / Math.max(1, advance(known(label) ? label : '')))
+  const half = `<path d="${BOW.satin}" fill="${bow}" fill-rule="evenodd"/>
+    <path d="${BOW.hollow}" fill="${mixHex(bow, deep, 0.38)}"/>
+    <path d="${BOW.threads}" fill="none" stroke="${mixHex(bow, '#FFFFFF', 0.32)}" stroke-width=".6"/>`
+  return `<g transform="translate(${WHEEL_X - 190} 60)">
+    <rect y="16" width="380" height="500" rx="24" fill="#1c140b" opacity=".22"/>
+    <rect width="380" height="500" rx="22" fill="${deep}"/>
+    <path d="M0 22A22 22 0 0 1 22 0H358A22 22 0 0 1 380 22V286H0Z" fill="${paper}"/>
+    <rect x="32" y="40" width="112" height="11" rx="5.5" fill="${paperInk}" opacity=".4"/>
+    ${known(label) ? lettering(label, 32, 178, size, paperInk) : `<rect x="32" y="112" width="220" height="56" rx="10" fill="${paperInk}"/>`}
+    <rect x="32" y="206" width="268" height="12" rx="6" fill="${paperInk}" opacity=".4"/>
+    <rect x="32" y="232" width="196" height="12" rx="6" fill="${paperInk}" opacity=".4"/>
+    <circle cx="314" cy="66" r="37" fill="${seal}"/><circle cx="314" cy="66" r="27" fill="${paper}" opacity=".9"/>
+    <path transform="translate(284 43) scale(.66)" d="${MONOGRAM_PATH}" fill="${seal}"/>
+    <rect y="277" width="380" height="18" fill="${bow}"/>
+    <g transform="translate(212 236) scale(1.2)">${half}<g transform="matrix(-1 0 0 1 120 0)">${half}</g>
+      <path d="${BOW.knot}" fill="${mixHex(bow, deep, 0.18)}"/></g>
+    <rect x="32" y="352" width="316" height="50" rx="12" fill="${paper}"/>
+    <rect x="32" y="416" width="316" height="54" rx="12" fill="${deepCta}"/>
+  </g>`
+}
+
+/** «Подбор»: the first question and its answers, on the ticket the guest will see. */
+function questionTicket(question: QuizQuestion | undefined, palette: CampaignPalette) {
+  const { paper, paperInk, deep } = palette
+  const asked = question && headlineLines(question.text, 316, 128, [40, 22])
+  const size = asked?.size ?? 0
+  const lines = asked?.lines.map((line, i) =>
+    lettering(line, 32, 76 + size * 0.86 + i * asked.step, size, paperInk)
+  ) ?? [`<rect x="32" y="84" width="268" height="34" rx="9" fill="${paperInk}"/>`]
+  const answers = (question?.answers ?? []).slice(0, 3).map(({ label }, i) => {
+    const y = 262 + i * 80
+    // A long answer would come out too small to read in a chat: a bar stands for it.
+    const letters = known(label) ? Math.min(21, 276 / advance(label)) : 0
+    const text =
+      letters >= 16
+        ? lettering(label, 52, y + 40, letters, paperInk)
+        : `<rect x="52" y="${y + 26}" width="190" height="13" rx="6.5" fill="${paperInk}" opacity=".6"/>`
+    return `<rect x="32" y="${y}" width="316" height="65" rx="12" fill="${paper}"/>${text}`
+  })
+  return `<g transform="translate(${WHEEL_X - 190} 60)">
+    <rect y="16" width="380" height="500" rx="24" fill="#1c140b" opacity=".22"/>
+    <rect width="380" height="500" rx="22" fill="${deep}"/>
+    <path d="M0 22A22 22 0 0 1 22 0H358A22 22 0 0 1 380 22V226H0Z" fill="${paper}"/>
+    <rect x="32" y="40" width="112" height="11" rx="5.5" fill="${paperInk}" opacity=".4"/>
+    ${lines.join('')}${answers.join('')}
+  </g>`
+}
+
 /** The holiday wordmark has dark letters: ivory on the panel, with its red trim kept, as on the page. */
 function holidayLogo(png: Buffer, width: number, height: number) {
   return `<filter id="ivory" color-interpolation-filters="sRGB">
@@ -304,7 +363,7 @@ const LEFT = 72
 const COLUMN = 480
 
 async function composeCover(input: LinkCover) {
-  const { presetId, appearance, sectors, isGuaranteedPrize } = input
+  const { presetId, appearance, sectors } = input
   const custom = artworkFile(appearance.ogImagePath)
   if (custom)
     return sharp(custom).resize(1200, 630, { fit: 'cover' }).flatten({ background: '#FAF8F4' })
@@ -318,11 +377,7 @@ async function composeCover(input: LinkCover) {
   const logoFile = selectedLogo ?? (festive ? join(publicAssets, HOLIDAY_LOGO.slice(1)) : undefined)
   const [title, subtitle, cta, logo] = await Promise.all([
     drawn ? null : coverText(headline, palette.ink, 'title'),
-    coverText(
-      computeOfferSummary(sectors, isGuaranteedPrize, appearance.subtitle),
-      palette.soft,
-      'subtitle'
-    ),
+    coverText(computeOfferSummary(input), palette.soft, 'subtitle'),
     coverText(
       appearance.ctaLabel || mechanicCopy[appearance.mechanic].ctaLabel,
       palette.ctaInk,
@@ -369,7 +424,11 @@ async function composeCover(input: LinkCover) {
       ? `<circle cx="${WHEEL_X}" cy="340" r="316" fill="url(#shade)" />${renderOgWheelSvg(input)}`
       : appearance.mechanic === 'envelope'
         ? letter(envelope)
-        : scratchCard(envelope, palette.paper, palette.line)
+        : appearance.mechanic === 'invite'
+          ? ticket(sectors[0]!.shortLabel, palette)
+          : appearance.mechanic === 'quiz'
+            ? questionTicket(appearance.quiz[0], palette)
+            : scratchCard(envelope, palette.paper, palette.line)
   }
   </g>
   ${wordmark}

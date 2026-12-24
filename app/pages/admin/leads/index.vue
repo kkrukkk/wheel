@@ -413,7 +413,7 @@ async function exportFile(ext: 'csv' | 'xlsx') {
                 </p>
               </div>
               <div class="@max-work:justify-self-end">
-                <CertificateStatus :status="lead.status" />
+                <CertificateStatus :status="lead.status" :event="lead.isEvent" />
                 <p
                   v-if="lead.status === 'ISSUED' && period.dateBy !== 'expires'"
                   class="mt-0.5 hidden text-label text-ink-secondary tabular-nums @work:block"

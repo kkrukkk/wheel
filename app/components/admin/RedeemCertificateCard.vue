@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Ban, CheckCircle2, Clock, Ticket } from '@lucide/vue'
+import { Ban, CalendarDays, CheckCircle2, Clock, Ticket } from '@lucide/vue'
 import CertificateTerms from '~/components/admin/CertificateTerms.vue'
 import UiButton from '~/components/ui/UiButton.vue'
+import QrCodeSvg from '~/components/ui/QrCodeSvg.vue'
 import UiSelect from '~/components/ui/UiSelect.vue'
 import { REDEMPTION_NOTES } from '~~/shared/constants/domain'
 import type { RedeemLookupItem } from '~/utils/redeem'
 import { formatPrizeHeading } from '~~/shared/constants/presets'
+import { eventDayLabel } from '~~/shared/domain/invite'
 import { typo } from '~~/shared/domain/typography'
 
 const props = defineProps<{
@@ -13,9 +15,30 @@ const props = defineProps<{
   /** A newer search is running: the card is from the previous query and cannot be acted on. */
   stale?: boolean
   showLeadLink?: boolean
+  /** The page with the clinic's review links, once there is one to show. */
+  afterVisitUrl?: string
   /** Redeems the certificate; resolves to an error message, or null once it is redeemed. */
   redeem: (item: RedeemLookupItem, note: string) => Promise<string | null>
 }>()
+
+/** An event has guests who arrive, a gift is something they use. */
+const words = computed(() =>
+  props.item.event
+    ? {
+        ready: 'Есть в списке',
+        done: 'Приход отмечен',
+        action: 'Отметить приход',
+        undo: 'Снять отметку сможет администратор.',
+        confirm: 'Подтвердить приход',
+      }
+    : {
+        ready: 'Можно погасить',
+        done: 'Погашен',
+        action: 'Погасить подарок',
+        undo: 'Отменить погашение сможет администратор.',
+        confirm: 'Подтвердить погашение',
+      }
+)
 
 const uid = useId()
 const headingId = `redeem-card-${uid}`
@@ -39,15 +62,19 @@ const verdict = computed(() => {
       return {
         tone: 'success',
         icon: Ticket,
-        title: 'Можно погасить',
+        title: words.value.ready,
         detail: 'до ' + expiresAtMsk,
       }
     case 'REDEEMED':
       return {
         tone: 'neutral',
         icon: CheckCircle2,
-        title: 'Погашен',
-        detail: [redeemedAtMsk ?? 'только что', redeemedBy, redemptionNote]
+        title: words.value.done,
+        detail: [
+          redeemedAtMsk ?? 'только что',
+          redeemedBy?.replaceAll(' ', '\u00a0'),
+          redemptionNote,
+        ]
           .filter(Boolean)
           .join(' · '),
       }
@@ -162,6 +189,10 @@ watch(
         >
           {{ typo(formatPrizeHeading(item.prizeNominal, item.prizeTitle)) }}
         </h3>
+        <p v-if="item.event" class="mt-1.5 flex gap-2 text-data font-medium text-pretty text-ink">
+          <CalendarDays class="mt-px size-4.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+          {{ typo(eventDayLabel(item.event) + ' · ' + item.event.place) }}
+        </p>
         <p class="mt-1 text-label text-pretty text-ink-secondary">{{ item.campaignName }}</p>
         <CertificateTerms v-if="canRedeem" class="mt-3 text-data" :item="item" hide-expiry />
       </div>
@@ -195,6 +226,24 @@ watch(
       {{ error }}
     </p>
 
+    <!-- The guest is still at the desk: the page opens on her own phone. -->
+    <div
+      v-if="justRedeemed && item.status === 'REDEEMED' && afterVisitUrl && !item.event"
+      class="flex items-center gap-3 border-t border-border px-4 py-2 sm:px-5"
+    >
+      <QrCodeSvg
+        :seed="afterVisitUrl"
+        label="QR-код страницы с отзывами"
+        class="-ms-2.5 size-28! shrink-0 sm:size-32!"
+      />
+      <div class="min-w-0">
+        <p class="text-body font-semibold text-ink">Отзыв о визите</p>
+        <p class="mt-1 text-data text-pretty text-ink-secondary">
+          Гость наводит камеру телефона и выбирает, где написать.
+        </p>
+      </div>
+    </div>
+
     <!-- Two steps in place of a dialog: the card already shows everything the dialog repeated. -->
     <div
       v-if="confirming && item.status === 'ISSUED'"
@@ -206,13 +255,13 @@ watch(
       @keydown.esc.stop="cancelConfirm"
     >
       <p :id="promptId" class="text-body font-semibold text-ink">
-        Погасить {{ item.prizeNominal }} по коду
+        {{ item.event ? words.action : `Погасить ${item.prizeNominal}` }} по коду
         <span class="font-mono tabular-nums">{{
           item.code.length > 4 ? '…' + item.code.slice(-4) : item.code
         }}</span>?
       </p>
       <p class="mt-1 text-label text-pretty text-ink-secondary">
-        Отменить погашение сможет администратор.
+        {{ words.undo }}
       </p>
       <UiSelect
         v-model="note"
@@ -226,7 +275,7 @@ watch(
       />
       <div class="mt-4 flex flex-wrap items-center gap-2">
         <UiButton variant="primary" :loading="pending" :disabled="stale" @click="confirm">
-          Подтвердить погашение
+          {{ words.confirm }}
         </UiButton>
         <UiButton variant="ghost" :disabled="pending" @click="cancelConfirm"> Отмена </UiButton>
       </div>
@@ -244,7 +293,7 @@ watch(
         :disabled="stale"
         @click="startConfirm"
       >
-        Погасить подарок
+        {{ words.action }}
       </UiButton>
       <!-- Alone it is a text link: its padding pulls back so the words line up with the card's. -->
       <UiButton

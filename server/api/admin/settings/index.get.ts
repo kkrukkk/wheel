@@ -1,6 +1,7 @@
+import type { ReviewLinks } from '../../../../shared/domain/after-visit'
 import { formatMskDateTimeRu } from '../../../../shared/domain/msk'
 import { getSqlite } from '../../../db/client'
-import { getClinicSettingsRow } from '../../../utils/campaign-mapper'
+import { getClinicSettingsRow, safeJsonParse } from '../../../utils/campaign-mapper'
 import { getConfiguredTelegramChatIds } from '../../../utils/telegram-outbox'
 import { getAppEnv } from '../../../utils/env'
 import { requireStaff } from '../../../utils/staff-guard'
@@ -55,6 +56,7 @@ export default defineEventHandler(async (event) => {
       defaultSqnsBookingUrl: row.default_sqns_booking_url,
       clinicIpAllowlist: row.clinic_ip_allowlist,
       dataRetentionDays: row.data_retention_days,
+      reviewLinks: safeJsonParse<ReviewLinks>(row.review_links_json, {}),
     },
   }
 })

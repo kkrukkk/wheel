@@ -73,7 +73,7 @@ export function campaignWarnings(
     if (stock)
       warnings.push(
         stock.remaining === 0
-          ? `Подарок «${stock.label}» закончился`
+          ? `«${stock.label}»: больше нет`
           : `«${stock.label}»: осталось ${stock.remaining} из ${stock.cap}`
       )
     if (row.issuanceWindow === 'open' && row.endsInDays !== null && row.endsInDays < 2)

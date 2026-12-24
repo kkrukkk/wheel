@@ -380,7 +380,7 @@ describe('SQLite WAL concurrency, migrations & invariants (A1, A2, A15, AT-04)',
         INSERT INTO user (id,name,email,email_verified,role,is_active,created_at,updated_at)
           VALUES ('u-new','New receptionist','rec@example.test',1,'reception',1,1,1);
         UPDATE clinic_settings SET data_retention_days=90,telegram_enabled=0,telegram_chat_ids_json='[]',
-          clinic_ip_allowlist='127.0.0.1';
+          clinic_ip_allowlist='127.0.0.1',review_links_json='{"yandex":"https://yandex.ru/maps/"}';
         UPDATE leads SET marketing_consent=0 WHERE canonical_phone='+79160000007';
         UPDATE leads SET contact_attempts=3 WHERE canonical_phone='+79160000005';
         UPDATE telegram_deliveries SET status='SENT';
@@ -447,6 +447,7 @@ describe('SQLite WAL concurrency, migrations & invariants (A1, A2, A15, AT-04)',
           data_retention_days: 90,
           telegram_enabled: 0,
           clinic_ip_allowlist: '127.0.0.1',
+          review_links_json: '{"yandex":"https://yandex.ru/maps/"}',
         })
         expect(
           restored

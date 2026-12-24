@@ -61,6 +61,7 @@ export default defineEventHandler(async (event) => {
       phone: phone ?? undefined,
       journey: body.journey,
       untracked: body.untracked,
+      answers: body.answers,
     })
   } catch (err) {
     if (isSqliteBusy(err)) throwApiError(event, SERVICE_BUSY)

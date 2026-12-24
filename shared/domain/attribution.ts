@@ -39,6 +39,11 @@ export function parseAttribution(search: string) {
   return cleanAttribution(raw)
 }
 
+/** The address one guest sends to another: the source is its only tag, and it names nobody. */
+export function friendPath(slug: string) {
+  return campaignPath(slug, { utmSource: 'friend' })
+}
+
 export function campaignPath(slug: string, tags: Tags) {
   const params = new URLSearchParams()
   for (const key of keys) {

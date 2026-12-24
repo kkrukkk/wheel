@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { reviewLinks } from '../../../../shared/domain/after-visit'
+import { getClinicSettingsRow, safeJsonParse } from '../../../utils/campaign-mapper'
 import { parseBodyOrThrow, throwApiError } from '../../../utils/errors'
 import { getSqlite } from '../../../db/client'
 import { checkRedeemLookupRateLimit } from '../../../utils/rate-limit'
@@ -29,5 +31,6 @@ export default defineEventHandler(async (event) => {
   const result = lookupCertificates(sqlite, query)
   recordLookupAccess(sqlite, result.matches, { id: user.id, role: user.role })
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
-  return result
+  const reviews = reviewLinks(safeJsonParse(getClinicSettingsRow(sqlite).review_links_json, {}))
+  return { ...result, reviews: reviews.length > 0 }
 })

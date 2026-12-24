@@ -1,5 +1,6 @@
 import type { GiftChannel } from '../domain/gift-delivery'
 import { z } from 'zod'
+import { isReviewUrl, REVIEW_PLATFORMS, type ReviewPlatformKey } from '../domain/after-visit'
 import { parseRuOrIsoDateToYmd } from '../domain/msk'
 import { normalizePhoneToE164 } from '../domain/phone'
 import { normalizeTelegramChatIds } from '../domain/telegram'
@@ -87,6 +88,20 @@ export const settingsRevisionSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
 })
 
+const reviewLinksSchema = z.strictObject(
+  Object.fromEntries(
+    REVIEW_PLATFORMS.map(({ key, label, host }) => [
+      key,
+      z
+        .string()
+        .trim()
+        .refine((raw) => !raw || isReviewUrl(raw, host), {
+          error: `${label}: вставьте ссылку на страницу клиники, она начинается с https://`,
+        }),
+    ])
+  ) as Record<ReviewPlatformKey, z.ZodString>
+)
+
 export const updateClinicSettingsSchema = settingsRevisionSchema.extend({
   telegramEnabled: z.boolean().optional(),
   telegramChatIds: z
@@ -115,6 +130,7 @@ export const updateClinicSettingsSchema = settingsRevisionSchema.extend({
   defaultSqnsBookingUrl: z.string().trim().max(500).optional(),
   clinicIpAllowlist: z.string().trim().max(1000).optional(),
   dataRetentionDays: z.number().int().min(30).max(3650).optional(),
+  reviewLinks: reviewLinksSchema.optional(),
 })
 
 const staffPassword = z
@@ -177,6 +193,8 @@ export interface LeadListItemDTO {
   email: string
   messenger: string
   prizeNominal: string
+  /** The certificate is a ticket to an event. */
+  isEvent: boolean
   benefitKind: string
   valuationRub: number | null
   prizeTitle: string

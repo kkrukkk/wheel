@@ -221,6 +221,7 @@ function* readLeads(
       email: r.email || '',
       messenger: custom.messenger || '',
       prizeNominal: snap.shortLabel || 'Подарок',
+      isEvent: !!snap.event,
       benefitKind:
         snap.benefitKind ?? (snap.prizeType === 'FREE_SERVICE_OR_GIFT' ? 'GIFT' : 'DISCOUNT'),
       valuationRub: snap.valuationRub ?? null,
